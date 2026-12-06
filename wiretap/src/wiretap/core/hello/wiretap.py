@@ -10,6 +10,7 @@ from wiretap.core.magic.activity import Activity
 from wiretap.core.magic.activity_scope import ActivityScope
 from wiretap.data.activity_event import ActivityEvent
 from wiretap.util.fork_logging import ForkLogging
+from wiretap.util.format_data import USE_FORMAT_MAP
 from wiretap.util.merge_extra import merge_extra
 from wiretap.util.merge_properties import merge_properties
 
@@ -99,7 +100,7 @@ class Wiretap:
         scope_extra = activity.state if activity else {}
         event_extra = merge_properties(*args, **kwargs)
         first_extra = {
-            "_format_map": True,
+            USE_FORMAT_MAP: True,
             "activity": {
                 "about": about,
                 "event": ActivityEvent.SNAP.name,

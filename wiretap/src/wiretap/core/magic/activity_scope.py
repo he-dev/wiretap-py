@@ -6,8 +6,10 @@ from contextvars import ContextVar
 from typing import Any, ClassVar, Iterator, Optional
 
 from wiretap.data.activity_event import ActivityEvent
+from wiretap.data.activity_story import INTERNAL
 from wiretap.data.stopwatch import Stopwatch
 from wiretap.data.trace_w3c import TraceW3C
+from wiretap.util.format_data import USE_FORMAT_MAP
 from wiretap.util.merge_extra import merge_extra
 
 
@@ -68,7 +70,7 @@ class ActivityScope:
         """
 
         first_extra = {
-            "_format_map": True,
+            USE_FORMAT_MAP: True,
             "activity": {
                 "about": self.about,
                 "event": event.name,
@@ -88,7 +90,7 @@ class ActivityScope:
             **kwargs,
     ) -> None:
         """
-        Logs diagnostic messages.
+        Logs internal diagnostic messages.
         """
 
         if beep_code in self.beeps or not self.logger.isEnabledFor(level):
@@ -97,7 +99,7 @@ class ActivityScope:
         extra = self.extra(ActivityEvent.BEEP, **kwargs)
         extra["properties"]["beep_code"] = beep_code
         self.beeps.add(beep_code)
-        self.logger.log(level, message, extra=extra, stacklevel=stacklevel)
+        self.logger.log(level, message, extra=extra | INTERNAL, stacklevel=stacklevel)
 
     def __iter__(self) -> Iterator["ActivityScope"]:
         current: Optional["ActivityScope"] = self

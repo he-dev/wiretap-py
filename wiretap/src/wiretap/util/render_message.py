@@ -1,11 +1,11 @@
 import logging
 
-from wiretap.data.missing import FormatData
+from wiretap.util.format_data import USE_FORMAT_MAP, FormatData
 
 
 def render_message(record: logging.LogRecord) -> str | None:
     message = record.getMessage()
-    if not record.__dict__.get("_format_map", False):
+    if not record.__dict__.get(USE_FORMAT_MAP, False):
         return message
 
     if record.msg is None:

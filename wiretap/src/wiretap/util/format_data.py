@@ -1,3 +1,12 @@
+from typing import Final
+
+
+USE_FORMAT_MAP: Final = "_format_map"
+"""
+Log record key that enables brace/dict interpolation against the record's fields inside message templates like: ``"Hello, {name}!"``
+"""
+
+
 class Missing:
     def __init__(self, path):
         self.path = path

@@ -35,7 +35,7 @@ class Activity:
         if ActivityEvent.LAST in self._activity.history:
             self._activity.beep(
                 logging.ERROR,
-                "Activity {activity[about]} logs ZERO after LAST.",
+                "Activity '{activity[about]}' logs ZERO after LAST.",
                 "no-events-must-follow-last",
                 **kwargs,
             )
@@ -43,7 +43,7 @@ class Activity:
         if ActivityEvent.ZERO in self._activity.history:
             self._activity.beep(
                 logging.ERROR,
-                "Activity {activity[about]} logs ZERO more than once.",
+                "Activity '{activity[about]}' logs ZERO more than once.",
                 "zero-occurs-more-than-once",
                 **kwargs,
             )
@@ -51,7 +51,7 @@ class Activity:
         if ActivityEvent.TICK in self._activity.history:
             self._activity.beep(
                 logging.ERROR,
-                "Activity {activity[about]} logs ZERO after TICK.",
+                "Activity '{activity[about]}' logs ZERO after TICK.",
                 "zero-must-precede-tick",
                 **kwargs,
             )
@@ -68,7 +68,7 @@ class Activity:
         if ActivityEvent.LAST in self._activity.history:
             self._activity.beep(
                 logging.ERROR,
-                "Activity {activity[about]} logs TICK after LAST.",
+                "Activity '{activity[about]}' logs TICK after LAST.",
                 "no-events-must-follow-last",
                 **kwargs,
             )
@@ -85,7 +85,7 @@ class Activity:
         if ActivityEvent.LAST in self._activity.history:
             self._activity.beep(
                 logging.ERROR,
-                "Activity {activity[about]} logs LAST more than once.",
+                "Activity '{activity[about]}' logs LAST more than once.",
                 "no-events-must-follow-last",
                 **kwargs,
             )
@@ -93,7 +93,7 @@ class Activity:
             if ActivityEvent.ZERO not in self._activity.history:
                 self._activity.beep(
                     logging.DEBUG,
-                    "Activity {activity[about]} reaches LAST without ZERO.",
+                    "Activity '{activity[about]}' reaches LAST without ZERO.",
                     "does-not-log-zero",
                     **kwargs,
                 )

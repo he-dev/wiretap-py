@@ -1,0 +1,32 @@
+# JSON log entry produced by elastic_json in ../demo/cfg/wiretap.yml.
+# Custom JsonFormatter pipelines can emit a different shape.
+# The demo pipeline omits nulls and empty strings, objects, and arrays at the root.
+# A json-value can be a string, number, boolean, null, array, or object.
+
+timestamp: string # Required. ISO 8601 timestamp in UTC.
+message: string # Optional. Rendered log message.
+logger: string # Required for standard Python records. Logger name.
+level: string # Required. Lowercase level name, such as info or error.
+activity: # Required. Wiretap activity fields. Caller-supplied fields can extend this object.
+  about: string | null # Activity name. Null on plain log records.
+  event: ZERO | TICK | LAST | SNAP | BEEP | null # Null on plain log records.
+  depth: integer # Nesting depth, starting at zero.
+  story: string # Optional. Built-in tags include baseline, internal, metadata, and stranger.
+  toast: string # Optional. Caller-supplied toast from toast().
+  duration_ms: integer # Optional. Elapsed milliseconds on LAST events.
+properties: # Required. Structured properties supplied by the caller or Wiretap.
+  content: json-value # Defaults to stranger in the demo JSON pipeline.
+  beep_code: string # Optional. Diagnostic code on BEEP events.
+  "<name>": json-value # Additional property with a caller-defined key.
+trace: # Optional. W3C trace context. Caller-supplied fields can extend this object.
+  id: string # Trace ID. 32 lowercase hexadecimal characters.
+  span_id: string # Span ID. 16 lowercase hexadecimal characters.
+  parent_id: string | null # Parent span ID. Null for a root span.
+source: # Optional. Emitted for LAST and BEEP at DEBUG, ERROR, or CRITICAL in the demo.
+  func: string | null # Function name.
+  file: string # Source filename.
+  line: integer # Source line number.
+exception: # Optional. Emitted when the record carries complete exception information.
+  message: string # Exception message.
+  type: string # Exception class name.
+  stack_trace: string # Formatted traceback as a single string.
