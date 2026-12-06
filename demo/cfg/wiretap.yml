@@ -59,11 +59,13 @@ handlers:
     filename: "c:\\temp\\wiretap_elastic.log"
     formatter: elastic_json
     #level: DEBUG
+  fork:
+    class: wiretap.util.fork_logging.ForkLogging
 loggers:
   root:
     #handlers: [ "console", "file", "elastic_file" ]
     #handlers: [ "console_full", "console_file", "elastic_file" ]
-    handlers: [ "console_lite", "console_file", "elastic_file" ]
+    handlers: [ "console_lite", "console_file", "elastic_file", "fork" ]
     #handlers: [ "elastic_file" ]
     #handlers: [ "console" ]
     #level: "INFO"

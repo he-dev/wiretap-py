@@ -1,3 +1,4 @@
+import asyncio
 import os
 
 import pathlib
@@ -31,3 +32,5 @@ if __name__ == "__main__":
 
     # demo()
     log_v13()
+    log_with_fork()
+    asyncio.run(log_after_fork_exit())

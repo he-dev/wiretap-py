@@ -3,12 +3,13 @@ from __future__ import annotations
 import contextlib
 import logging
 import logging.config
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Iterator
 
 from wiretap.core.magic.activity import Activity
 from wiretap.core.magic.activity_scope import ActivityScope
 from wiretap.data.activity_event import ActivityEvent
+from wiretap.util.fork_logging import ForkLogging
 from wiretap.util.merge_properties import merge_properties
 
 
@@ -29,6 +30,19 @@ class Wiretap:
         Configures standard Python logging.
         """
         logging.config.dictConfig(config)
+
+    def into(self, callback: Callable[[logging.LogRecord], None]) -> contextlib.AbstractContextManager[None]:
+        """Subscribe to records reaching the fork handler on this logger's propagation path."""
+        logger: logging.Logger | None = self._logger
+
+        # core: Find the first reachable ForkLogging handler on this logger's propagation path.
+        while logger is not None:
+            for handler in logger.handlers:
+                if isinstance(handler, ForkLogging):
+                    return handler.into(callback)
+            logger = logger.parent if logger.propagate else None
+
+        raise RuntimeError(f"No ForkLogging handler is reachable from logger {self._logger.name!r}.")
 
     @contextlib.contextmanager
     def begin_scope(

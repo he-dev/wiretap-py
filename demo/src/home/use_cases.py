@@ -1,4 +1,6 @@
+import asyncio
 import time
+from logging import LogRecord
 
 from wiretap import Wiretap
 from wiretap.data.content import BASELINE, INTERNAL
@@ -19,3 +21,36 @@ def log_v13():
             logger.info("This tick comes after last!", extra=inner.tick())
         time.sleep(0.25)
     logger.info("That's it.", extra=wiretap.snap("enough"))
+
+
+def log_with_fork():
+    captured: list[LogRecord] = []
+    logger.info("Before the fork.", extra=wiretap.snap("fork_example"))
+    with wiretap.into(captured.append):
+        logger.info("Processed %s items.", 42, extra=wiretap.snap("fork_example"))
+    logger.info("After the fork.", extra=wiretap.snap("fork_example"))
+
+    print("Fork captured:", [record.getMessage() for record in captured])
+
+
+async def log_after_fork_exit():
+    ready = asyncio.Event()
+    captured: list[LogRecord] = []
+
+    async def worker():
+        await ready.wait()
+        logger.info("Logged after the fork closed.", extra=wiretap.snap("late_fork_example"))
+
+    with wiretap.into(captured.append):
+        task = asyncio.create_task(worker())
+
+    ready.set()
+    try:
+        # core: Wait for the task to complete outside the "with", which is a mistake!
+        await task
+    except RuntimeError as error:
+        if "The fork scope has ended" not in str(error):
+            raise
+        print("Expected fork error:", error)
+    else:
+        raise AssertionError("Expected logging through a closed fork to raise RuntimeError.")
