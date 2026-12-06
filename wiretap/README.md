@@ -3,33 +3,31 @@
 Wiretap adds structured activity metadata to standard Python logging.
 
 ```python
-from wiretap import Wiretap
-from wiretap.data.activity_story import BASELINE, INTERNAL
+from wiretap import BASELINE, INTERNAL, Wiretap, story
 
 logger, wiretap = Wiretap.get(__name__)
 
-logger.info("Configuration loaded", extra=wiretap.snap("Configuration", INTERNAL))
-with wiretap.begin_scope("LoadWorkflow", BASELINE, workflow_id=42) as activity:
+logger.info("Configuration loaded", extra=wiretap.snap("Configuration", story(INTERNAL)))
+with wiretap.begin_scope("LoadWorkflow", story(BASELINE), workflow_id=42) as activity:
     logger.debug(None, extra=activity.zero())
     logger.info("Working", extra=activity.tick())
     logger.info("Loaded {properties[workflow_id]}", extra=activity.last())
 ```
 
 Use Wiretap's text or JSON formatter for message interpolation and structured output.
-`BASELINE`, `INTERNAL`, `METADATA`, and `STRANGER` are nested dictionaries that
-set `activity.story` to `baseline`, `internal`, `metadata`, and `stranger`,
-respectively. All four are available from `wiretap.data.activity_story`.
+`BASELINE`, `INTERNAL`, `METADATA`, and `STRANGER` are built-in story names.
+All four are available from `wiretap.data.activity_story`.
 `BASELINE`, `INTERNAL`, and `METADATA` are also available from `wiretap`.
-Pass custom story values in the same form.
+Use `story()` to set `activity.story` from a built-in or custom name.
 
 ```python
-from wiretap import Wiretap
+from wiretap import Wiretap, story
 
 logger, wiretap = Wiretap.get(__name__)
 
-with wiretap.begin_scope("Payment", {"activity": {"story": "billing"}}) as activity:
+with wiretap.begin_scope("Payment", story("billing")) as activity:
     logger.debug(None, extra=activity.zero())
-    logger.info("Checking", extra=activity.tick({"activity": {"story": "audit"}}))
+    logger.info("Checking", extra=activity.tick(story("audit")))
     logger.info("Done", extra=activity.last())
 ```
 

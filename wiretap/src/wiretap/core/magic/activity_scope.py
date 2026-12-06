@@ -97,9 +97,10 @@ class ActivityScope:
             return
 
         extra = self.extra(ActivityEvent.BEEP, **kwargs)
+        extra["activity"]["story"] = INTERNAL
         extra["properties"]["beep_code"] = beep_code
         self.beeps.add(beep_code)
-        self.logger.log(level, message, extra=extra | INTERNAL, stacklevel=stacklevel)
+        self.logger.log(level, message, extra=extra, stacklevel=stacklevel)
 
     def __iter__(self) -> Iterator["ActivityScope"]:
         current: Optional["ActivityScope"] = self

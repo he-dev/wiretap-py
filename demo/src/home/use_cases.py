@@ -2,20 +2,19 @@ import asyncio
 import time
 from logging import LogRecord
 
-from wiretap import Wiretap, toast
-from wiretap.data.activity_story import BASELINE, INTERNAL
+from wiretap import Wiretap, story, toast, BASELINE, INTERNAL
 
 logger, wiretap = Wiretap.get(__name__)
 
 
 def log_v13():
-    logger.info("Message without activity.", extra=wiretap.snap("log_info", INTERNAL))
-    with wiretap.begin_scope("outer", BASELINE, foo="bar") as outer:
-        logger.debug(None, extra=outer.zero(INTERNAL))
+    logger.info("Message without activity.", extra=wiretap.snap("log_info", story(INTERNAL)))
+    with wiretap.begin_scope("outer", story(BASELINE), foo="bar") as outer:
+        logger.debug(None, extra=outer.zero(story(INTERNAL)))
         time.sleep(0.25)
-        with wiretap.begin_scope("inner", BASELINE) as inner:
+        with wiretap.begin_scope("inner", story(BASELINE)) as inner:
             logger.info(None, extra=inner.tick())
-            logger.info("This zero comes after tick!", extra=inner.zero(INTERNAL))
+            logger.info("This zero comes after tick!", extra=inner.zero(story(INTERNAL)))
             time.sleep(0.5)
             logger.info("Processed %s items in {activity[duration_ms]} ms.", 42, extra=inner.last())
             logger.info("This tick comes after last!", extra=inner.tick() | toast("that-is-all"))

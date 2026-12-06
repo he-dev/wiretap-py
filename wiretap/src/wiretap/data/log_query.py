@@ -33,6 +33,12 @@ class LogQuery:
     def where_about(self, *about: str) -> "LogQuery":
         return self.where_extra(("activity.about", lambda value: value in about))
 
+    def where_story(self, *stories: str) -> "LogQuery":
+        return self.where_extra(("activity.story", lambda value: value in stories))
+
+    def where_toast(self, *toasts: str) -> "LogQuery":
+        return self.where_extra(("activity.toast", lambda value: value in toasts))
+
     def where_exception(self, exception_type: type[BaseException] | None = None) -> "LogQuery":
         pass
 
