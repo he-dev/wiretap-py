@@ -6,8 +6,8 @@ import logging.config
 from collections.abc import Callable, Mapping
 from typing import Any, Iterator
 
-from wiretap.core.magic.activity import Activity
-from wiretap.core.magic.activity_scope import ActivityScope
+from wiretap.core.activity import Activity
+from wiretap.core.activity_scope import ActivityScope
 from wiretap.data.activity_event import ActivityEvent
 from wiretap.util.fork_logging import ForkLogging
 from wiretap.util.format_data import USE_FORMAT_MAP

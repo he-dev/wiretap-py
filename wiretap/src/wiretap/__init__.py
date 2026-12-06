@@ -1,4 +1,4 @@
-from .core.hello.wiretap import Wiretap
+from .core.wiretap import Wiretap
 from .data.activity_story import BASELINE, INTERNAL, METADATA, story
 from .data.activity_toast import toast
 from .data.benchmark import Benchmark
