@@ -7,10 +7,10 @@ def merge_extra(
         scope_extra: Mapping[str, Any],
         event_extra: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Extend root mappings and keep the supplied values under properties."""
+    """Extend root mappings and put the remaining values under properties."""
 
     # core: Event-extra can overwrite scope-extra.
-    second_extra = {**scope_extra, **event_extra}
+    other_extra = {**scope_extra, **event_extra}
     extra = dict(first_extra)
 
     for root_key, root_value in first_extra.items():
@@ -21,14 +21,23 @@ def merge_extra(
         # core: Other extra (scope & event) are mergeable only when they are mappings.
         # {"activity": {"story": "billing"}} <-- yes
         # {"activity": "billing"} <-- no
-        merge_values = second_extra.get(root_key)
+        merge_values = other_extra.get(root_key)
         if not isinstance(merge_values, Mapping):
             continue
 
+        # core: Copy both mappings before moving fields so the inputs stay intact.
+        other_extra[root_key] = dict(merge_values)
         extra[root_key] = dict(root_value)
-        for merge_key, merge_value in merge_values.items():
-            extra[root_key].setdefault(merge_key, merge_value)
+
+        # core: Pop each field from other_extra that has been added to the root, otherwise will end up with duplicates in properties.
+        for merge_key in merge_values:
+            if merge_key not in root_value:
+                extra[root_key][merge_key] = other_extra[root_key].pop(merge_key)
+
+        # core: Drop the root key when nothing is left to put under properties.
+        if not other_extra[root_key]:
+            other_extra.pop(root_key)
 
     # core: Put remaining extra values under properties.
-    extra["properties"] = {**second_extra, **first_extra["properties"]}
+    extra["properties"] = {**other_extra, **first_extra["properties"]}
     return extra

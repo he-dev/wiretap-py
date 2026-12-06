@@ -12,7 +12,7 @@ class TextFormatter(logging.Formatter):
         self.defaults = defaults or {}
 
     def format(self, record: logging.LogRecord):
-        # meta: Adds custom properties to the record so that they can be used in the configured log format.
+        # meta: Adds Wiretap's extra to the record so that the formatter won't crash outside activity scope.
 
         record = copy(record)
 
@@ -25,10 +25,12 @@ class TextFormatter(logging.Formatter):
         activity.setdefault("event", None)
         activity.setdefault("depth", 0)
         record.__dict__["activity"] = activity
-        record.__dict__["trace"] = record.__dict__.get("trace") or {
+        record.__dict__["trace"] = {
             "id": None,
             "span_id": None,
             "parent_id": None,
+            **self.defaults.get("trace", {}),
+            **(record.__dict__.get("trace") or {}),
         }
         record.__dict__.setdefault("properties", {})
 
