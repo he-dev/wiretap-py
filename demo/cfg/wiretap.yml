@@ -14,11 +14,11 @@ formatters:
     datefmt: "%Y-%m-%d %H:%M:%S"
     fmt: >-
       {asctime}.{msecs:03.0f} [{levelname:7s}]
-      {properties[content]:>8}:{indent}{activity[about]}[{activity[event]}]: "{message}", properties: {properties}, src={source}
+      {activity[story]:>8}:{indent}{activity[about]}[{activity[event]}]: "{message}", properties: {properties}, src={source}
     indent: ":"
     defaults:
-      properties:
-        content: stranger
+      activity:
+        story: "stranger"
   elastic_json:
     (): wiretap.util.logging.JsonFormatter
     encoders:

@@ -8,6 +8,7 @@ from typing import Any, ClassVar, Iterator, Optional
 from wiretap.data.activity_event import ActivityEvent
 from wiretap.data.stopwatch import Stopwatch
 from wiretap.data.trace_w3c import TraceW3C
+from wiretap.util.merge_extra import merge_extra
 
 
 class ActivityScope:
@@ -60,23 +61,23 @@ class ActivityScope:
     def extra(
             self,
             event: ActivityEvent,
-            channel: str | None = None,
             **kwargs,
     ) -> dict[str, Any]:
         """
         Creates extra with default values.
         """
 
-        return {
+        first_extra = {
             "_format_map": True,
             "activity": {
                 "about": self.about,
                 "event": event.name,
                 "depth": self.depth,
             },
-            "properties": self.state | kwargs,
+            "properties": {},
             "trace": self.trace.to_dict(),
         }
+        return merge_extra(first_extra, self.state, kwargs)
 
     def beep(
             self,

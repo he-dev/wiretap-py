@@ -3,7 +3,7 @@ import time
 from logging import LogRecord
 
 from wiretap import Wiretap
-from wiretap.data.content import BASELINE, INTERNAL
+from wiretap.data.activity_story import BASELINE, INTERNAL
 
 logger, wiretap = Wiretap.get(__name__)
 

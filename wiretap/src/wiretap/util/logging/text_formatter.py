@@ -6,15 +6,21 @@ from wiretap.util.render_message import render_message
 
 class TextFormatter(logging.Formatter):
 
-    def __init__(self, *args, indent: str = ".", **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, *args, indent: str = ".", defaults=None, **kwargs):
+        super().__init__(*args, defaults=defaults, **kwargs)
         self.indent = indent
+        self.defaults = defaults or {}
 
     def format(self, record: logging.LogRecord):
         # meta: Adds custom properties to the record so that they can be used in the configured log format.
 
         record = copy(record)
-        activity = dict(record.__dict__.get("activity") or {})
+
+        # core: Populate it with defaults if any.
+        activity = {
+            **self.defaults.get("activity", {}),
+            **(record.__dict__.get("activity") or {}),
+        }
         activity.setdefault("about", None)
         activity.setdefault("event", None)
         activity.setdefault("depth", 0)
@@ -25,9 +31,10 @@ class TextFormatter(logging.Formatter):
             "parent_id": None,
         }
         record.__dict__.setdefault("properties", {})
-        defaults = self._style._defaults or {}
+
+        # core: Populate it with defaults if any.
         record.__dict__["properties"] = {
-            **defaults.get("properties", {}),
+            **self.defaults.get("properties", {}),
             **(record.__dict__.get("properties") or {}),
         }
 

@@ -10,6 +10,7 @@ from wiretap.core.magic.activity import Activity
 from wiretap.core.magic.activity_scope import ActivityScope
 from wiretap.data.activity_event import ActivityEvent
 from wiretap.util.fork_logging import ForkLogging
+from wiretap.util.merge_extra import merge_extra
 from wiretap.util.merge_properties import merge_properties
 
 
@@ -95,15 +96,16 @@ class Wiretap:
 
     def snap(self, about: str, *args: Mapping[str, Any], **kwargs: Any) -> dict[str, Any]:
         activity = ActivityScope.get_current()
-        properties = activity.state.copy() if activity else {}
-        properties.update(merge_properties(*args, **kwargs))
-        return {
+        scope_extra = activity.state if activity else {}
+        event_extra = merge_properties(*args, **kwargs)
+        first_extra = {
             "_format_map": True,
             "activity": {
                 "about": about,
                 "event": ActivityEvent.SNAP.name,
                 "depth": activity.depth + 1 if activity else 0,
             },
-            "properties": properties,
+            "properties": {},
             "trace": activity.trace.to_dict() if activity else None,
         }
+        return merge_extra(first_extra, scope_extra, event_extra)
