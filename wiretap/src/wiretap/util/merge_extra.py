@@ -1,6 +1,8 @@
 from collections.abc import Mapping
 from typing import Any
 
+from wiretap.util.merge_properties import merge_properties
+
 
 def merge_extra(
         first_extra: Mapping[str, Any],
@@ -10,7 +12,7 @@ def merge_extra(
     """Extend root mappings and put the remaining values under properties."""
 
     # core: Event-extra can overwrite scope-extra.
-    other_extra = {**scope_extra, **event_extra}
+    other_extra = merge_properties(scope_extra, event_extra)
     extra = dict(first_extra)
 
     for root_key, root_value in first_extra.items():

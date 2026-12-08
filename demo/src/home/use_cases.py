@@ -1,33 +1,33 @@
 import asyncio
+import logging
+
 import time
 from logging import LogRecord
 
-from wiretap import Wiretap, story, toast, BASELINE, INTERNAL
+from wiretap import begin_scope, fork, story, branch, FIRST, LAST, BASELINE, INTERNAL
 
-logger, wiretap = Wiretap.get(__name__)
+logger = logging.getLogger(__name__)
 
-
-def log_v13():
-    logger.info("Message without activity.", extra=wiretap.snap("log_info", story(INTERNAL)))
-    with wiretap.begin_scope("outer", story(BASELINE), foo="bar") as outer:
-        logger.debug(None, extra=outer.zero(story(INTERNAL)))
+def log_demo():
+    logger.info("Message without activity.", extra=INTERNAL)
+    with begin_scope("outer", BASELINE, foo="bar") as outer:
+        logger.debug(None, extra=outer(FIRST, INTERNAL))
         time.sleep(0.25)
-        with wiretap.begin_scope("inner", story(BASELINE)) as inner:
-            logger.info(None, extra=inner.tick())
-            logger.info("This zero comes after tick!", extra=inner.zero(story(INTERNAL)))
+        with begin_scope("inner", BASELINE) as inner:
+            logger.info("Just a message.", extra=inner())
             time.sleep(0.5)
-            logger.info("Processed %s items in {activity[duration_ms]} ms.", 42, extra=inner.last())
-            logger.info("This tick comes after last!", extra=inner.tick() | toast("that-is-all"))
+            logger.info("Processed %s items.", 42, extra=inner())
+            logger.info("This tick comes after last in {activity[duration_ms]} ms!", extra=inner(LAST, branch("that-is-all")))
         time.sleep(0.25)
-    logger.info("That's it.", extra=wiretap.snap("enough"))
+    logger.info("That's it.", extra=LAST)
 
 
 def log_with_fork():
     captured: list[LogRecord] = []
-    logger.info("Before the fork.", extra=wiretap.snap("fork_example"))
-    with wiretap.into(captured.append):
-        logger.info("Processed %s items.", 42, extra=wiretap.snap("fork_example"))
-    logger.info("After the fork.", extra=wiretap.snap("fork_example"))
+    logger.info("Before the fork.")
+    with fork(logger, captured.append):
+        logger.info("Processed %s items.", 42)
+    logger.info("After the fork.")
 
     print("Fork captured:", [record.getMessage() for record in captured])
 
@@ -38,9 +38,9 @@ async def log_after_fork_exit():
 
     async def worker():
         await ready.wait()
-        logger.info("Logged after the fork closed.", extra=wiretap.snap("late_fork_example"))
+        logger.info("Logged after the fork closed.")
 
-    with wiretap.into(captured.append):
+    with fork(logger, captured.append):
         task = asyncio.create_task(worker())
 
     ready.set()

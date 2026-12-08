@@ -1,12 +1,45 @@
 import logging
-from collections.abc import Callable, Iterable, Iterator
+import re
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from typing import TypeAlias
 
-from wiretap.data.activity_event import ActivityEvent
 from wiretap.util.lookup_value import lookup_value
 
 
-_ExtraPredicate = tuple[str, Callable[[object], bool]]
+ActivityPredicate: TypeAlias = object | Mapping[str, object]
+ExtraPredicate: TypeAlias = tuple[str, Callable[[object], bool]]
+
+
+def exists(key: str) -> ExtraPredicate:
+    return key, lambda _: True
+
+
+def equals(key: str, expected: object) -> ExtraPredicate:
+    return key, lambda value: value == expected
+
+
+def one_of(key: str, *expected: object) -> ExtraPredicate:
+    return key, lambda value: value in expected
+
+
+def when(key: str, predicate: Callable[[object], bool]) -> ExtraPredicate:
+    return key, predicate
+
+
+def matches(key: str, pattern: str | re.Pattern[str]) -> ExtraPredicate:
+    """Match string values against the entire regular expression."""
+    regex = re.compile(pattern)
+    return key, lambda value: isinstance(value, str) and regex.fullmatch(value) is not None
+
+
+def _selector_values(key: str, selectors: tuple[ActivityPredicate, ...]) -> Iterator[object]:
+    for selector in selectors:
+        match selector:
+            case Mapping():
+                yield lookup_value(selector, key)
+            case _:
+                yield selector
 
 
 @dataclass(frozen=True, eq=False)
@@ -21,33 +54,34 @@ class LogQuery:
 
     def where_logger(self, names: str | tuple[str, ...]) -> "LogQuery":
         logger_names = (names,) if isinstance(names, str) else names
-        return self.where(lambda record: record.name in logger_names)
+        return self.where_extra(one_of("name", *logger_names))
 
     def where_min(self, level: int) -> "LogQuery":
         pass
 
-    def where_event(self, *events: ActivityEvent) -> "LogQuery":
-        event_names = tuple(item.name for item in events)
-        return self.where_extra(("activity.event", lambda value: value in event_names))
+    def where_event(self, *events: ActivityPredicate) -> "LogQuery":
+        """Matches any of the given event values, taking values from metadata mappings when supplied."""
+        key = "activity.event"
+        return self.where_extra(one_of(key, *_selector_values(key, events)))
 
     def where_about(self, *about: str) -> "LogQuery":
-        return self.where_extra(("activity.about", lambda value: value in about))
+        return self.where_extra(one_of("activity.about", *about))
 
-    def where_story(self, *stories: str) -> "LogQuery":
-        return self.where_extra(("activity.story", lambda value: value in stories))
+    def where_story(self, *stories: ActivityPredicate) -> "LogQuery":
+        """Matches any of the given story values, taking values from metadata mappings when supplied."""
+        key = "activity.story"
+        return self.where_extra(one_of(key, *_selector_values(key, stories)))
 
-    def where_toast(self, *toasts: str) -> "LogQuery":
-        return self.where_extra(("activity.toast", lambda value: value in toasts))
+    def where_branch(self, *branches: ActivityPredicate) -> "LogQuery":
+        """Matches any of the given branch values, taking values from metadata mappings when supplied."""
+        key = "activity.branch"
+        return self.where_extra(one_of(key, *_selector_values(key, branches)))
 
     def where_exception(self, exception_type: type[BaseException] | None = None) -> "LogQuery":
         pass
 
-    def where_extra(self, *predicates: str | _ExtraPredicate) -> "LogQuery":
-        predicates = tuple[_ExtraPredicate, ...](
-            (predicate, lambda _: True) if isinstance(predicate, str) else predicate
-            for predicate in predicates
-        )
-
+    def where_extra(self, *predicates: ExtraPredicate) -> "LogQuery":
+        """Matches records for which every extra predicate passes."""
         matching_records = []
         for record in self:
             fields = vars(record)

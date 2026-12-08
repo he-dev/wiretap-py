@@ -20,7 +20,6 @@ class TextFormatter(logging.Formatter):
         # core: Apply built-in defaults, configured defaults, then the record's values.
         fields["activity"] = {
             "about": None,
-            "event": None,
             "depth": 0,
             **self.defaults.get("activity", {}),
             **(fields.get("activity") or {}),
@@ -40,7 +39,7 @@ class TextFormatter(logging.Formatter):
         activity = fields["activity"]
         fields["indent"] = self.indent * activity["depth"]
         is_debug = logging.getLogger(record.name).isEnabledFor(logging.DEBUG)
-        is_last = activity["event"] == "LAST"
+        is_last = activity.get("event") == "LAST"
         is_error = record.levelno >= logging.ERROR
 
         if (is_debug and is_last) or is_error:

@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 import contextlib
-import logging
 from contextvars import ContextVar
-from typing import Any, ClassVar, Iterator, Optional
+from typing import Any, ClassVar, Iterator, Optional, Mapping
 
-from wiretap.data.activity_event import ActivityEvent
-from wiretap.data.activity_story import INTERNAL
 from wiretap.data.stopwatch import Stopwatch
 from wiretap.data.trace_w3c import TraceW3C
 from wiretap.util.format_data import USE_FORMAT_MAP
 from wiretap.util.merge_extra import merge_extra
+from wiretap.util.merge_properties import merge_properties
 
 
 class ActivityScope:
@@ -22,7 +20,6 @@ class ActivityScope:
 
     def __init__(
             self,
-            logger: logging.Logger,
             about: str,
             state: dict[str, Any],
             trace_id: str | None,
@@ -33,7 +30,6 @@ class ActivityScope:
         Initializes a new ActivityScope instance.
 
         Args:
-            logger: The logger used for diagnostic longs.
             about: The name of the activity.
             channel: The channel for events in this activity.
             state: The initial state of the activity.
@@ -41,7 +37,6 @@ class ActivityScope:
             parent: The parent activity.
             parent_id: External parent span ID, taking precedence over the local parent span ID.
         """
-        self.logger = logger
         self.about = about
         self.parent = parent
         self.depth: int = parent.depth + 1 if parent else 0
@@ -53,18 +48,17 @@ class ActivityScope:
             if resolved_parent_id is None:
                 resolved_parent_id = parent.trace.span_id
         self.trace: TraceW3C = TraceW3C.create(trace_id=resolved_trace_id, parent_id=resolved_parent_id)
-        self.state: dict[str, Any] = parent.state | state if parent else state.copy()
+        self.state = merge_properties(parent.state, state) if parent else state.copy()
+        self._stopwatch: Stopwatch = Stopwatch()
 
-        self.history: list[ActivityEvent] = []
-        self.beeps: set[str] = set()
-        self.stopwatch: Stopwatch = Stopwatch()
-        self.duration_ms: int = 0
+    def __call__(self, *args: Mapping[str, Any], **kwargs) -> dict[str, Any]:
+        return self.extra(*args, **kwargs)
 
-    def extra(
-            self,
-            event: ActivityEvent,
-            **kwargs,
-    ) -> dict[str, Any]:
+    @property
+    def elapsed_ms(self) -> int:
+        return self._stopwatch.elapsed.duration_ms
+
+    def extra(self, *args: Mapping[str, Any], **kwargs) -> dict[str, Any]:
         """
         Creates extra with default values.
         """
@@ -73,34 +67,19 @@ class ActivityScope:
             USE_FORMAT_MAP: True,
             "activity": {
                 "about": self.about,
-                "event": event.name,
                 "depth": self.depth,
             },
             "properties": {},
             "trace": self.trace.to_dict(),
         }
-        return merge_extra(first_extra, self.state, kwargs)
 
-    def beep(
-            self,
-            level: int,
-            message: str | None,
-            beep_code: str,
-            stacklevel: int = 3,
-            **kwargs,
-    ) -> None:
-        """
-        Logs internal diagnostic messages.
-        """
+        if merge_properties(*args, **kwargs).get("activity", {}).get("event") == "last":
+            first_extra["activity"]["duration_ms"] = self.elapsed_ms
+        else:
+            first_extra["activity"]["elapsed_ms"] = self.elapsed_ms
 
-        if beep_code in self.beeps or not self.logger.isEnabledFor(level):
-            return
-
-        extra = self.extra(ActivityEvent.BEEP, **kwargs)
-        extra["activity"]["story"] = INTERNAL
-        extra["properties"]["beep_code"] = beep_code
-        self.beeps.add(beep_code)
-        self.logger.log(level, message, extra=extra, stacklevel=stacklevel)
+        event_extra = merge_properties(*args, **kwargs)
+        return merge_extra(first_extra, scope_extra=self.state, event_extra=event_extra)
 
     def __iter__(self) -> Iterator["ActivityScope"]:
         current: Optional["ActivityScope"] = self
@@ -113,7 +92,6 @@ class ActivityScope:
     @contextlib.contextmanager
     def push(
             cls: type[ActivityScope],
-            logger: logging.Logger,
             about: str,
             state: dict[str, Any],
             trace_id: str | None = None,
@@ -124,7 +102,6 @@ class ActivityScope:
         """
 
         activity = cls(
-            logger=logger,
             about=about,
             state=state,
             trace_id=trace_id,

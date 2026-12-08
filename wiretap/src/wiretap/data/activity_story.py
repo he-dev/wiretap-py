@@ -1,11 +1,12 @@
 from typing import Final
 
-BASELINE: Final[str] = "baseline"
-INTERNAL: Final[str] = "internal"
-METADATA: Final[str] = "metadata"
-STRANGER: Final[str] = "stranger"
 
-
-def story(value: str) -> dict[str, dict[str, str]]:
+def story(value: str) -> dict:
     """Returns a story value as activity metadata."""
     return {"activity": {"story": value}}
+
+
+BASELINE: Final[dict] = story("baseline")
+INTERNAL: Final[dict] = story("internal")
+METADATA: Final[dict] = story("metadata")
+STRANGER: Final[dict] = story("stranger")
