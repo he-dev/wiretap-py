@@ -1,14 +1,15 @@
 import logging
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TypeAlias
 
+from wiretap.data.extra import Extra
 from wiretap.util.lookup_value import lookup_value
 
-
-ActivityPredicate: TypeAlias = object | Mapping[str, object]
-ExtraPredicate: TypeAlias = tuple[str, Callable[[object], bool]]
+ExtraKey: TypeAlias = str
+ExtraMatch: TypeAlias = Callable[[object], bool]
+ExtraPredicate: TypeAlias = tuple[ExtraKey, ExtraMatch]
 
 
 def exists(key: str) -> ExtraPredicate:
@@ -28,18 +29,20 @@ def when(key: str, predicate: Callable[[object], bool]) -> ExtraPredicate:
 
 
 def matches(key: str, pattern: str | re.Pattern[str]) -> ExtraPredicate:
-    """Match string values against the entire regular expression."""
+    """Matches string values against the entire regular expression."""
     regex = re.compile(pattern)
     return key, lambda value: isinstance(value, str) and regex.fullmatch(value) is not None
 
 
-def _selector_values(key: str, selectors: tuple[ActivityPredicate, ...]) -> Iterator[object]:
-    for selector in selectors:
-        match selector:
-            case Mapping():
-                yield lookup_value(selector, key)
-            case _:
-                yield selector
+def exact_of(*extras: Extra) -> ExtraPredicate:
+    """Matches any of the extras with the same key."""
+    if not extras:
+        raise ValueError("exact_of() requires at least one extra.")
+
+    if len({extra.key for extra in extras}) > 1:
+        raise ValueError("All extras passed to exact_of() must have the same key.")
+
+    return one_of(extras[0].key, *(extra.value for extra in extras))
 
 
 @dataclass(frozen=True, eq=False)
@@ -49,46 +52,31 @@ class LogQuery:
     def __init__(self, records: Iterable[logging.LogRecord]) -> None:
         object.__setattr__(self, "_records", tuple(records))
 
-    def where(self, predicate: Callable[[logging.LogRecord], bool]) -> "LogQuery":
+    def where_record(self, predicate: Callable[[logging.LogRecord], bool]) -> "LogQuery":
+        """Match records for which the callback returns true."""
         return LogQuery(record for record in self if predicate(record))
 
     def where_logger(self, names: str | tuple[str, ...]) -> "LogQuery":
         logger_names = (names,) if isinstance(names, str) else names
-        return self.where_extra(one_of("name", *logger_names))
+        return self.where(one_of("name", *logger_names))
 
     def where_min(self, level: int) -> "LogQuery":
-        pass
+        """Matches records at or above the given logging level."""
+        return self.where_record(lambda record: record.levelno >= level)
 
-    def where_event(self, *events: ActivityPredicate) -> "LogQuery":
-        """Matches any of the given event values, taking values from metadata mappings when supplied."""
-        key = "activity.event"
-        return self.where_extra(one_of(key, *_selector_values(key, events)))
-
-    def where_about(self, *about: str) -> "LogQuery":
-        return self.where_extra(one_of("activity.about", *about))
-
-    def where_story(self, *stories: ActivityPredicate) -> "LogQuery":
-        """Matches any of the given story values, taking values from metadata mappings when supplied."""
-        key = "activity.story"
-        return self.where_extra(one_of(key, *_selector_values(key, stories)))
-
-    def where_branch(self, *branches: ActivityPredicate) -> "LogQuery":
-        """Matches any of the given branch values, taking values from metadata mappings when supplied."""
-        key = "activity.branch"
-        return self.where_extra(one_of(key, *_selector_values(key, branches)))
-
-    def where_exception(self, exception_type: type[BaseException] | None = None) -> "LogQuery":
-        pass
-
-    def where_extra(self, *predicates: ExtraPredicate) -> "LogQuery":
-        """Matches records for which every extra predicate passes."""
+    def where(self, *predicates: ExtraPredicate) -> "LogQuery":
+        """
+        Matches records for which every field predicate passes.
+        Use with exists, equals, one_of, when, matches, or exact_of.
+        """
         matching_records = []
         for record in self:
-            fields = vars(record)
+            record_flat = vars(record)
             for key, predicate in predicates:
                 try:
-                    value = lookup_value(fields, key)
+                    value = lookup_value(record_flat, key)
                 except KeyError:
+                    # core: Missing keys mean that predicate is False.
                     break
                 # core: All predicates must match, so if any one fails, break.
                 if not predicate(value):
@@ -98,6 +86,11 @@ class LogQuery:
                 matching_records.append(record)
 
         return LogQuery(matching_records)
+
+    def where_exception(self, exception_type: type[BaseException] | None = None) -> "LogQuery":
+        """Matches records carrying an exception of the given type, or any type by default."""
+        expected_type = BaseException if exception_type is None else exception_type
+        return self.where_record(lambda record: isinstance(record.exc_info[1], expected_type) if record.exc_info else False)
 
     def single(self) -> logging.LogRecord:
         count = len(self._records)

@@ -1,7 +1,7 @@
 from .core.wiretap import configure, begin_scope, fork
 from .data.activity_story import BASELINE, INTERNAL, METADATA, story
 from .data.activity_event import FIRST, LAST, BEEP, TICK
-from .data.activity_branch import branch
+from .data.activity_branch import branch, UNSET
 from .data.benchmark import Benchmark
 from .data.log_query import LogQuery
 
@@ -19,5 +19,6 @@ __all__ = [
     "Benchmark",
     "LogQuery",
     "story",
-    "branch"
+    "branch",
+    "UNSET",
 ]

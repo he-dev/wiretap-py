@@ -1,12 +1,14 @@
 from typing import Final
 
+from wiretap.data.extra import Extra
+
 
 def event(value: str) -> dict:
     """Returns an event value as activity metadata."""
     return {"activity": {"event": value}}
 
 
-FIRST: Final[dict] = event("first")
-LAST: Final[dict] = event("last")
-BEEP: Final[dict] = event("beep")
-TICK: Final[dict] = event("tick")
+FIRST: Final[Extra] = Extra("activity.event", "first")
+LAST: Final[Extra] = Extra("activity.event", "last")
+BEEP: Final[Extra] = Extra("activity.event", "beep")
+TICK: Final[Extra] = Extra("activity.event", "tick")

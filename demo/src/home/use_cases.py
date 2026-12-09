@@ -4,9 +4,10 @@ import logging
 import time
 from logging import LogRecord
 
-from wiretap import begin_scope, fork, story, branch, FIRST, LAST, BASELINE, INTERNAL
+from wiretap import begin_scope, fork, story, branch, FIRST, LAST, BASELINE, INTERNAL, LogQuery
 
 logger = logging.getLogger(__name__)
+
 
 def log_demo():
     logger.info("Message without activity.", extra=INTERNAL)
@@ -30,6 +31,8 @@ def log_with_fork():
     logger.info("After the fork.")
 
     print("Fork captured:", [record.getMessage() for record in captured])
+
+
 
 
 async def log_after_fork_exit():
