@@ -4,118 +4,128 @@ from collections.abc import Iterator
 
 import pytest
 
-from wiretap import BASELINE, INTERNAL, LogQuery, Wiretap, story
-from wiretap.data.activity_event import ActivityEvent
+from wiretap import BASELINE, FIRST, INTERNAL, LAST, TICK, LogQuery, begin_scope, branch, fork
+from wiretap.data.activity_about import About
+from wiretap.data.extra import Extra
+from wiretap.data.log_query import equals
+from wiretap.data.property import Property
 from wiretap.util.fork_logging import ForkLogging
 
 
 @pytest.fixture
-def logging_session() -> Iterator[tuple[logging.Logger, Wiretap]]:
+def logger() -> Iterator[logging.Logger]:
     logger = logging.Logger(__name__, logging.DEBUG)
     handler = ForkLogging()
     logger.addHandler(handler)
     try:
-        yield logger, Wiretap(logger)
+        yield logger
     finally:
         logger.removeHandler(handler)
         handler.close()
 
 
-def test_nested_activity_logging(logging_session: tuple[logging.Logger, Wiretap]) -> None:
-    logger, wiretap = logging_session
+def test_nested_activity_logging(logger: logging.Logger) -> None:
     records: list[logging.LogRecord] = []
 
-    with wiretap.into(records.append):
-        logger.info("Snapshot before scopes.", extra=wiretap.snap("before_scopes", story(INTERNAL)))
-        with wiretap.begin_scope("outer", story(BASELINE), foo="bar") as outer:
-            logger.debug("Outer activity started.", extra=outer.zero(story(INTERNAL)))
-            with wiretap.begin_scope("inner", story(BASELINE)) as inner:
-                logger.info("Inner activity in progress.", extra=inner.tick())
-                logger.info("ZERO after TICK.", extra=inner.zero(story(INTERNAL)))
-                logger.info("Inner activity finished.", extra=inner.last())
-                logger.info("TICK after LAST.", extra=inner.tick())
-        logger.info("Snapshot after scopes.", extra=wiretap.snap("after_scopes"))
+    with fork(logger, records.append):
+        with begin_scope("outer", BASELINE, foo="bar") as outer:
+            logger.debug("Outer activity started.", extra=outer(FIRST, INTERNAL))
+            with begin_scope("inner") as inner:
+                logger.info("Inner activity in progress.", extra=inner(TICK))
+                logger.info("Inner activity finished.", extra=inner(LAST, branch("complete")))
 
-    logs = LogQuery(records).where_logger(logger.name)
-    snaps = logs.where_event(ActivityEvent.SNAP)
-    assert [record.activity["about"] for record in snaps] == ["before_scopes", "after_scopes"]
-    start, end = snaps
-    assert start.activity["story"] == INTERNAL
-    assert start.trace is end.trace is None
-    assert start.activity["depth"] == end.activity["depth"] == 0
-    assert end.properties == {}
+    assert len(records) == 3
+    logs = LogQuery(records)
+    started = logs.where(About("outer"), FIRST, INTERNAL, equals("levelno", logging.DEBUG)).single()
+    progress, finished = logs.where(About("inner"), BASELINE, (TICK, LAST))
 
-    lifecycle = logs.where_event(ActivityEvent.ZERO, ActivityEvent.TICK, ActivityEvent.LAST)
-    outer_events = lifecycle.where_about("outer")
-    assert [record.activity["event"] for record in outer_events] == ["ZERO", "LAST"]
-    outer_zero, outer_last = outer_events
-    assert outer_zero.levelno == logging.DEBUG
-    assert outer_last.levelno == logging.INFO
-    assert outer_last.activity["depth"] == 0
-    assert outer_last.trace == outer_zero.trace
-    assert outer_last.trace["parent_id"] is None
-    assert outer_last.properties == {"foo": "bar"}
+    assert started.activity["depth"] == 0
+    assert started.trace["parent_id"] is None
+    assert started.properties == {"foo": "bar"}
 
-    inner_events = lifecycle.where_about("inner")
-    assert [record.activity["event"] for record in inner_events] == ["TICK", "ZERO", "LAST", "TICK"]
-    inner_last = inner_events.where_event(ActivityEvent.LAST).single()
-    assert inner_last.activity["story"] == BASELINE
-    assert inner_last.activity["depth"] == 1
-    assert inner_last.trace["id"] == outer_last.trace["id"]
-    assert inner_last.trace["parent_id"] == outer_last.trace["span_id"]
-    assert inner_last.trace["span_id"] != outer_last.trace["span_id"]
-    assert all(record.trace == inner_last.trace for record in logs.where_about("inner"))
-    assert inner_last.properties == {"foo": "bar"}
-    assert inner_last.activity["duration_ms"] >= 0
-
-    beeps = logs.where_event(ActivityEvent.BEEP)
-    assert [
-        (record.activity["about"], record.properties["beep_code"], record.levelno)
-        for record in beeps
-    ] == [
-        ("inner", "zero-must-precede-tick", logging.ERROR),
-        ("inner", "no-events-must-follow-last", logging.ERROR),
-        ("outer", "logs-last-silently", logging.DEBUG),
-    ]
-    assert all(record.activity["story"] == INTERNAL for record in beeps)
+    assert progress.activity["event"] == TICK.value
+    assert progress.activity["elapsed_ms"] >= 0
+    assert finished.activity["event"] == LAST.value
+    assert finished.activity["branch"] == "complete"
+    assert finished.activity["depth"] == 1
+    assert finished.activity["duration_ms"] >= progress.activity["elapsed_ms"]
+    assert finished.properties == {"foo": "bar"}
+    assert progress.trace == finished.trace
+    assert finished.trace["id"] == started.trace["id"]
+    assert finished.trace["parent_id"] == started.trace["span_id"]
+    assert finished.trace["span_id"] != started.trace["span_id"]
 
 
-def test_failed_activity_logging(logging_session: tuple[logging.Logger, Wiretap]) -> None:
-    logger, wiretap = logging_session
+def test_failed_activity_logs_only_the_callers_exception(logger: logging.Logger) -> None:
     records: list[logging.LogRecord] = []
     error = ValueError("could not process items")
 
-    with wiretap.into(records.append):
-        with pytest.raises(ValueError):
-            with wiretap.begin_scope("process", story(BASELINE), item_count=42):
+    with fork(logger, records.append), pytest.raises(ValueError) as raised:
+        with begin_scope("process", BASELINE, item_count=42) as scope:
+            try:
                 raise error
+            except ValueError:
+                logger.exception("Could not process items.", extra=scope())
+                raise
 
-    logs = LogQuery(records).where_about("process")
-    last = logs.where_event(ActivityEvent.LAST).where_story(BASELINE).single()
-    assert last.levelno == logging.ERROR
-    assert last.exc_info is not None and last.exc_info[1] is error
-    assert last.properties == {"item_count": 42}
+    assert raised.value is error
+    assert len(records) == 1
+    failure = LogQuery(records).where(About("process"), BASELINE, ValueError).single()
+    assert failure.levelno == logging.ERROR
+    assert failure.exc_info is not None and failure.exc_info[1] is error
+    assert failure.properties == {"item_count": 42}
 
 
-def test_fork_captures_only_records_logged_inside_it(logging_session: tuple[logging.Logger, Wiretap]) -> None:
-    logger, wiretap = logging_session
+def test_where_matches_exception_classes(logger: logging.Logger) -> None:
+    records: list[logging.LogRecord] = []
+    with fork(logger, records.append):
+        logger.error("Value error.", exc_info=ValueError("invalid"))
+        logger.error("Key error.", exc_info=KeyError("missing"))
+        logger.error("Runtime error.", exc_info=RuntimeError("failed"))
+        logger.error("Ordinary error.")
+        logger.exception("No active exception.")
+
+    logs = LogQuery(records)
+    assert logs.where(LookupError).single() is records[1]
+    assert list(logs.where((LookupError, ValueError))) == records[:2]
+    assert list(logs.where(BaseException)) == records[:3]
+
+
+@pytest.mark.parametrize("condition", [str, (ValueError, str), (ValueError, 42)])
+def test_where_rejects_non_exception_classes(condition: object) -> None:
+    with pytest.raises(TypeError, match="classes derived from BaseException"):
+        LogQuery([]).where(condition)  # type: ignore[arg-type]
+
+
+def test_fork_captures_only_records_logged_inside_it(logger: logging.Logger) -> None:
     observed: list[logging.LogRecord] = []
     forked: list[logging.LogRecord] = []
+    inside = Property("phase", "inside")
 
-    with wiretap.into(observed.append):
-        logger.info("Before fork entry.", extra=wiretap.snap("before_fork"))
-        with wiretap.into(forked.append):
-            logger.info("Inside the fork.", extra=wiretap.snap("inside_fork"))
-        logger.info("After fork exit.", extra=wiretap.snap("after_fork"))
+    with fork(logger, observed.append):
+        logger.info("Before fork entry.")
+        with fork(logger, forked.append):
+            logger.info("Inside the fork.", extra=inside)
+        logger.info("After fork exit.")
 
-    logs = LogQuery(observed).where_event(ActivityEvent.SNAP)
-    assert [record.activity["about"] for record in logs] == ["before_fork", "inside_fork", "after_fork"]
-    record = LogQuery(forked).single()
-    assert record is logs.where_about("inside_fork").single()
+    assert [record.getMessage() for record in observed] == [
+        "Before fork entry.",
+        "Inside the fork.",
+        "After fork exit.",
+    ]
+    assert LogQuery(forked).single() is LogQuery(observed).where(inside).single()
 
 
-def test_async_task_cannot_log_through_closed_fork(logging_session: tuple[logging.Logger, Wiretap]) -> None:
-    logger, wiretap = logging_session
+@pytest.mark.parametrize(
+    ("group", "message"),
+    [((), "cannot be empty"), ((FIRST, BASELINE), "must have the same key")],
+)
+def test_where_rejects_invalid_extra_groups(group: tuple[Extra, ...], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        LogQuery([]).where(group)
+
+
+def test_async_task_cannot_log_through_closed_fork(logger: logging.Logger) -> None:
     observed: list[logging.LogRecord] = []
     forked: list[logging.LogRecord] = []
 
@@ -124,20 +134,18 @@ def test_async_task_cannot_log_through_closed_fork(logging_session: tuple[loggin
 
         async def worker() -> None:
             await ready.wait()
-            logger.info("Worker logs through a closed fork.", extra=wiretap.snap("closed_fork_worker"))
+            logger.info("Worker logs through a closed fork.")
 
-        with wiretap.into(observed.append):
-            with wiretap.into(forked.append):
+        with fork(logger, observed.append):
+            with fork(logger, forked.append):
                 task = asyncio.create_task(worker())
 
             ready.set()
-            with pytest.raises(RuntimeError):
+            with pytest.raises(RuntimeError, match="The fork scope has ended"):
                 await task
-            logger.info("Parent logs through its open fork.", extra=wiretap.snap("open_fork_parent"))
+            logger.info("Parent logs through its open fork.")
 
     asyncio.run(log_after_fork_exit())
 
-    assert list(LogQuery(forked)) == []
-    record = LogQuery(observed).single()
-    assert record.activity["event"] == ActivityEvent.SNAP.name
-    assert record.activity["about"] == "open_fork_parent"
+    assert not forked
+    assert LogQuery(observed).single().getMessage() == "Parent logs through its open fork."
