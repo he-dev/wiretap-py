@@ -10,6 +10,7 @@ from wiretap.data.in_memory_fork import InMemoryFork
 from wiretap.data.property import Property
 from wiretap.data.where_record import where_about, where_equals, where_exc, where_extra, where_in
 from wiretap.util.fork_logging import ForkLogging
+from wiretap.util.merge_extra import merge_extra
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def logger() -> Iterator[logging.Logger]:
         handler.close()
 
 
-def test_nested_activity_logging(logger: logging.Logger) -> None:
+def test_scope_can_nest(logger: logging.Logger) -> None:
     captured = InMemoryFork()
 
     with fork(logger, captured):
@@ -36,18 +37,21 @@ def test_nested_activity_logging(logger: logging.Logger) -> None:
 
     assert len(captured.records) == 3
     outer_start = (
-        where_about("outer")
-        & where_extra(FIRST)
-        & where_extra(INTERNAL)
-        & where_equals("levelno", logging.DEBUG)
+            where_about("outer")
+            & where_extra(FIRST)
+            & where_extra(INTERNAL)
+            & where_equals("levelno", logging.DEBUG)
     )
+    outer_events = outer_start.apply(captured.records)
+    assert len(outer_events) == 1  # note: Makes it explicit.
+    [outer_event] = outer_events
+
     inner_events = where_about("inner") & where_extra(BASELINE) & where_in(where_extra, TICK, LAST)
-    [started] = outer_start.apply(captured.records)
     progress, finished = inner_events.apply(captured.records)
 
-    assert started.activity["depth"] == 0
-    assert started.trace["parent_id"] is None
-    assert started.properties == {"foo": "bar"}
+    assert outer_event.activity["depth"] == 0
+    assert outer_event.trace["parent_id"] is None
+    assert outer_event.properties == {"foo": "bar"}
 
     assert progress.activity["event"] == TICK.value
     assert progress.activity["elapsed_ms"] >= 0
@@ -57,9 +61,69 @@ def test_nested_activity_logging(logger: logging.Logger) -> None:
     assert finished.activity["duration_ms"] >= progress.activity["elapsed_ms"]
     assert finished.properties == {"foo": "bar"}
     assert progress.trace == finished.trace
-    assert finished.trace["id"] == started.trace["id"]
-    assert finished.trace["parent_id"] == started.trace["span_id"]
-    assert finished.trace["span_id"] != started.trace["span_id"]
+    assert finished.trace["id"] == outer_event.trace["id"]
+    assert finished.trace["parent_id"] == outer_event.trace["span_id"]
+    assert finished.trace["span_id"] != outer_event.trace["span_id"]
+
+
+def test_scope_can_override_nested_properties(logger: logging.Logger) -> None:
+    captured = InMemoryFork()
+
+    with fork(logger, captured):
+        with begin_scope("outer", Property("request.id", 42), Property("request.method", "GET"), source="outer"):
+            with begin_scope("inner", Property("request.method", "POST"), source="inner") as inner:
+                logger.info(
+                    "Request completed.",
+                    extra=inner(
+                        Property("request.status", 200),
+                        Property("source", "positional"),
+                        {"channel": "audit"},
+                        source="record",
+                    ),
+                )
+
+    [record] = captured.records
+    assert record.properties == {
+        "request": {"id": 42, "method": "POST", "status": 200},
+        "source": "record",
+    }
+    assert record.channel == "audit"
+
+
+def test_scope_writes_measured_timing_with_record_metadata_overrides() -> None:
+    trace_id = "a" * 32
+    record_trace_id = "b" * 32
+
+    with begin_scope("process", trace_id=trace_id) as scope:
+        progress = scope({"activity": {"elapsed_ms": -1}})
+        extra = scope(
+            LAST,
+            About("display name"),
+            {"activity": {"duration_ms": -1}, "trace": {"id": record_trace_id}},
+        )
+        assert scope.about == "process"
+        assert scope.trace.id == trace_id
+
+    assert extra["activity"]["about"] == "display name"
+    assert 0 <= progress["activity"]["elapsed_ms"] <= extra["activity"]["duration_ms"]
+    assert extra["trace"]["id"] == record_trace_id
+
+
+def test_begin_scope_rejects_empty_positional_properties() -> None:
+    with pytest.raises(ValueError):
+        with begin_scope("process", {"properties": {}}):
+            pass
+
+
+def test_scope_extra_rejects_empty_positional_properties() -> None:
+    with begin_scope("process") as scope:
+        with pytest.raises(ValueError):
+            scope({"properties": {}}, source="record")
+
+        assert scope(Property("options", {}), properties={})["properties"] == {
+            "options": {},
+            "properties": {},
+        }
 
 
 def test_failed_activity_logs_only_the_callers_exception(logger: logging.Logger) -> None:
@@ -83,7 +147,7 @@ def test_failed_activity_logs_only_the_callers_exception(logger: logging.Logger)
     assert failure.properties == {"item_count": 42}
 
 
-def test_where_matches_exception_classes(logger: logging.Logger) -> None:
+def test_where_can_match_exceptions(logger: logging.Logger) -> None:
     captured = InMemoryFork()
     with fork(logger, captured):
         logger.error("Value error.", exc_info=ValueError("invalid"))
@@ -106,33 +170,38 @@ def test_where_exc_rejects_non_exception_classes(exc_type: object) -> None:
 def test_fork_captures_only_records_logged_inside_it(logger: logging.Logger) -> None:
     observed = InMemoryFork()
     forked = InMemoryFork()
-    inside = Property("phase", "inside")
+    inside = Property("test.case", "inside")
 
     with fork(logger, observed):
-        logger.info("Before fork entry.")
+        logger.info("Before fork entry.", extra=Property("test.case", "before"))
         with fork(logger, forked):
             logger.info("Inside the fork.", extra=inside)
-        logger.info("After fork exit.")
+        logger.info("After fork exit.", extra=Property("test.case", "after"))
 
-    assert [record.getMessage() for record in observed.records] == [
-        "Before fork entry.",
-        "Inside the fork.",
-        "After fork exit.",
-    ]
+    assert [record.properties["test"]["case"] for record in observed.records] == ["before", "inside", "after"]
     assert forked.records == [observed.records[1]]
     assert where_extra(inside).apply(observed.records) == forked.records
 
 
-def test_fork_filters_recording_then_queries_results(logger: logging.Logger) -> None:
+def test_fork_can_apply_where(logger: logging.Logger) -> None:
     captured = InMemoryFork(where_about("process"))
+    process = About("process")
 
     with fork(logger, captured):
-        logger.info("Started.", extra=About("process"))
-        logger.error("Unrelated failure.", extra=About("cleanup"), exc_info=ValueError("cleanup failed"))
-        logger.error("Failed.", extra=About("process"), exc_info=ValueError("process failed"))
+        logger.info("Started.", extra=merge_extra(process, Property("test.case", "started")))
+        logger.error(
+            "Unrelated failure.",
+            extra=merge_extra(About("cleanup"), Property("test.case", "unrelated")),
+            exc_info=ValueError("cleanup failed"),
+        )
+        logger.error(
+            "Failed.",
+            extra=merge_extra(process, Property("test.case", "failed")),
+            exc_info=ValueError("process failed"),
+        )
 
     failures = (captured & where_exc(ValueError)).apply(captured.records)
-    assert [record.getMessage() for record in captured.records] == ["Started.", "Failed."]
+    assert [record.properties["test"]["case"] for record in captured.records] == ["started", "failed"]
     assert failures == [captured.records[1]]
 
 
@@ -150,7 +219,7 @@ def test_async_task_cannot_log_through_closed_fork(logger: logging.Logger) -> No
 
         async def worker() -> None:
             await ready.wait()
-            logger.info("Worker logs through a closed fork.")
+            logger.info("Worker logs through a closed fork.", extra=Property("test.case", "worker"))
 
         with fork(logger, observed):
             with fork(logger, forked):
@@ -159,9 +228,9 @@ def test_async_task_cannot_log_through_closed_fork(logger: logging.Logger) -> No
             ready.set()
             with pytest.raises(RuntimeError, match="The fork scope has ended"):
                 await task
-            logger.info("Parent logs through its open fork.")
+            logger.info("Parent logs through its open fork.", extra=Property("test.case", "parent"))
 
     asyncio.run(log_after_fork_exit())
 
     assert not forked.records
-    assert [record.getMessage() for record in observed.records] == ["Parent logs through its open fork."]
+    assert [record.properties["test"]["case"] for record in observed.records] == ["parent"]

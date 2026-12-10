@@ -8,7 +8,6 @@ from typing import Any, Iterator
 
 from wiretap.core.activity_scope import ActivityScope
 from wiretap.util.fork_logging import ForkLogging
-from wiretap.util.merge_properties import merge_properties
 
 
 def configure(config: dict):
@@ -29,10 +28,15 @@ def begin_scope(
     """
     Begins a new activity.
     """
+    for arg in args:
+        match arg:
+            case {"properties": Mapping() as properties} if not properties:
+                raise ValueError(f"Positional arg \"{arg}\" is empty.")
 
+    state = (*args, {"properties": kwargs}) if kwargs else args
     with ActivityScope.push(
             about=about,
-            state=merge_properties(*args, **kwargs),
+            state=state,
             trace_id=trace_id,
             parent_id=parent_id,
     ) as activity_scope:
@@ -40,9 +44,9 @@ def begin_scope(
 
 
 def fork(logger: logging.Logger, callback: Callable[[logging.LogRecord], None]) -> contextlib.AbstractContextManager[None]:
-    """Subscribe to records reaching the fork handler on this logger's propagation path."""
+    """Subscribes the fork to the logger."""
 
-    # core: Find the first reachable ForkLogging handler on this logger's propagation path.
+    # core: Find the first reachable ForkLogging handler on this logger.
     current: logging.Logger | None = logger
     while current is not None:
         for handler in current.handlers:
@@ -50,4 +54,4 @@ def fork(logger: logging.Logger, callback: Callable[[logging.LogRecord], None]) 
                 return handler.into(callback)
         current = current.parent if current.propagate else None
 
-    raise RuntimeError(f"No ForkLogging handler is reachable from logger {logger.name!r}.")
+    raise RuntimeError(f"ForkLogging is not reachable from logger \"{logger.name!r}\".")

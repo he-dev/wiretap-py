@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Mapping
 from contextvars import ContextVar
-from typing import Any, ClassVar, Iterator, Optional, Mapping
+from typing import Any, ClassVar, Iterator, Optional, cast
 
 from wiretap.data.stopwatch import Stopwatch
 from wiretap.data.trace_w3c import TraceW3C
 from wiretap.util.format_data import USE_FORMAT_MAP
 from wiretap.util.merge_extra import merge_extra
-from wiretap.util.merge_properties import merge_properties
 
 
 class ActivityScope:
@@ -21,7 +21,7 @@ class ActivityScope:
     def __init__(
             self,
             about: str,
-            state: dict[str, Any],
+            state: tuple[Mapping[str, Any], ...],
             trace_id: str | None,
             parent: Optional["ActivityScope"] = None,
             parent_id: str | None = None,
@@ -31,8 +31,7 @@ class ActivityScope:
 
         Args:
             about: The name of the activity.
-            channel: The channel for events in this activity.
-            state: The initial state of the activity.
+            state: The input mappings collected when the scope begins.
             trace_id: The trace ID for the activity.
             parent: The parent activity.
             parent_id: External parent span ID, taking precedence over the local parent span ID.
@@ -48,7 +47,8 @@ class ActivityScope:
             if resolved_parent_id is None:
                 resolved_parent_id = parent.trace.span_id
         self.trace: TraceW3C = TraceW3C.create(trace_id=resolved_trace_id, parent_id=resolved_parent_id)
-        self.state = merge_properties(parent.state, state) if parent else state.copy()
+        # core: Keeps outer inputs first so inner scopes can override them without a parent walk for each record.
+        self.state: tuple[Mapping[str, Any], ...] = parent.state + state if parent else state
         self._stopwatch: Stopwatch = Stopwatch()
 
     def __call__(self, *args: Mapping[str, Any], **kwargs) -> dict[str, Any]:
@@ -60,10 +60,14 @@ class ActivityScope:
 
     def extra(self, *args: Mapping[str, Any], **kwargs) -> dict[str, Any]:
         """
-        Creates extra with default values.
+        Creates extra with values from all scopes and events.
         """
+        for arg in args:
+            match arg:
+                case {"properties": Mapping() as properties} if not properties:
+                    raise ValueError(f"Positional arg \"{arg}\" is empty.")
 
-        first_extra = {
+        defaults = {
             USE_FORMAT_MAP: True,
             "activity": {
                 "about": self.about,
@@ -73,13 +77,14 @@ class ActivityScope:
             "trace": self.trace.to_dict(),
         }
 
-        if merge_properties(*args, **kwargs).get("activity", {}).get("event") == "last":
-            first_extra["activity"]["duration_ms"] = self.elapsed_ms
-        else:
-            first_extra["activity"]["elapsed_ms"] = self.elapsed_ms
+        extra = merge_extra(defaults, *self.state, *args, {"properties": kwargs})
 
-        event_extra = merge_properties(*args, **kwargs)
-        return merge_extra(first_extra, scope_extra=self.state, event_extra=event_extra)
+        # core: Use the "last" event to choose the timing type.
+        activity = cast(Mapping[str, object], extra["activity"])
+        timing_key = "duration_ms" if activity.get("event") == "last" else "elapsed_ms"
+        extra["activity"] = {**activity, timing_key: self.elapsed_ms}
+
+        return extra
 
     def __iter__(self) -> Iterator["ActivityScope"]:
         current: Optional["ActivityScope"] = self
@@ -93,7 +98,7 @@ class ActivityScope:
     def push(
             cls: type[ActivityScope],
             about: str,
-            state: dict[str, Any],
+            state: tuple[Mapping[str, Any], ...],
             trace_id: str | None = None,
             parent_id: str | None = None,
     ) -> Iterator["ActivityScope"]:

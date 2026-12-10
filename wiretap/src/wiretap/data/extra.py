@@ -8,29 +8,27 @@ class Extra(Mapping[str, object]):
 
     >>> import logging
     >>> last = Extra("activity.event", "last")
+    >>> dict(last)
+    {'activity': {'event': 'last'}}
     >>> logging.getLogger(__name__).info("Done", extra=last)
     """
 
     key: str
     value: object
 
-    def to_extra(self) -> dict[str, object]:
-        """Render the dotted key as a nested dict for logging.
-
-        >>> Extra("activity.event", "last").to_extra()
-        {'activity': {'event': 'last'}}
-        """
-        *outer_keys, final_key = self.key.split(".")
-        extra: dict[str, object] = {final_key: self.value}
-        for outer_key in reversed(outer_keys):
-            extra = {outer_key: extra}
-        return extra
-
     def __getitem__(self, key: str) -> object:
-        return self.to_extra()[key]
+        outer_key, *inner_keys = self.key.split(".")
+        if key != outer_key:
+            raise KeyError(key)
+
+        value = self.value
+        for inner_key in reversed(inner_keys):
+            value = {inner_key: value}
+        return value
 
     def __iter__(self) -> Iterator[str]:
         yield self.key.partition(".")[0]
 
+    # core: Always returns 1 because there is always a single key.
     def __len__(self) -> int:
         return 1

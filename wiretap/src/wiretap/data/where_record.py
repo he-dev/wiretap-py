@@ -13,7 +13,7 @@ from wiretap.data.extra import Extra
 from wiretap.data.where import Where
 from wiretap.util.lookup_value import lookup_value
 
-# Ties the values passed to where_in() to the type its where callable accepts.
+# meta: Ties the values passed to where_in() to the type its "where" callable accepts. Mainly for MyPy checks.
 _Value = TypeVar("_Value")
 
 

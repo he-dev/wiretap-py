@@ -5,7 +5,7 @@ from logging import LogRecord
 
 
 class Where:
-    """A callable filter that can be combined with & or |."""
+    """A callable record filter that can be composed with & or |."""
 
     def __init__(self, predicate: Callable[[LogRecord], bool]) -> None:
         self._predicate = predicate
@@ -14,7 +14,7 @@ class Where:
         return self._predicate(record)
 
     def apply(self, records: Iterable[LogRecord]) -> list[LogRecord]:
-        """Returns the records that match this filter."""
+        """Returns the records that match this where."""
         return list(filter(self, records))
 
     def __and__(self, other: Where) -> Where:
