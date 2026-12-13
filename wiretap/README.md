@@ -10,10 +10,10 @@ from wiretap import BASELINE, INTERNAL, Wiretap, story
 logger, wiretap = Wiretap.get(__name__)
 
 
-logger.info("Configuration loaded", extra=wiretap.snap("Configuration", story(INTERNAL)))
+logger.info("Configuration loaded", extra=wiretap.snap("Configuration", INTERNAL))
 
 # Begin a new scope about "LoadWorkflow". 
-with wiretap.begin_scope("LoadWorkflow", story(BASELINE), workflow_id=42) as about:
+with wiretap.begin_scope("LoadWorkflow", BASELINE, workflow_id=42) as about:
     # Required. Log the first event.
     logger.debug(None, extra=about.zero())
     

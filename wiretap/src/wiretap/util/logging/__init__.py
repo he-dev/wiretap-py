@@ -1,7 +1,4 @@
 # meta: These imports are required for the dynamic type resolution.
 
-from .json_formatter import JsonFormatter
-from .text_formatter import TextFormatter
-
-
-
+from .formatting import JsonFormatter, TextFormatter
+from .observable_handler import ObservableHandler

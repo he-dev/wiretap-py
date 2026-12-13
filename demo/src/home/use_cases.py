@@ -4,7 +4,7 @@ import logging
 import time
 from logging import LogRecord
 
-from wiretap import begin_scope, fork, story, branch, FIRST, LAST, BASELINE, INTERNAL
+from wiretap import begin_scope, subscribe, story, branch, FIRST, LAST, BASELINE, INTERNAL
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ def log_demo():
 def log_with_fork():
     captured: list[LogRecord] = []
     logger.info("Before the fork.")
-    with fork(logger, captured.append):
+    with subscribe(logger, captured.append):
         logger.info("Processed %s items.", 42)
     logger.info("After the fork.")
 
@@ -41,7 +41,7 @@ async def log_after_fork_exit():
         await ready.wait()
         logger.info("Logged after the fork closed.")
 
-    with fork(logger, captured.append):
+    with subscribe(logger, captured.append):
         task = asyncio.create_task(worker())
 
     ready.set()

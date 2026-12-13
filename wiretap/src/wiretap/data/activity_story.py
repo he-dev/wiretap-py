@@ -3,12 +3,12 @@ from typing import Final
 from wiretap.data.extra import Extra
 
 
-def story(value: str) -> dict:
-    """Returns a story value as activity metadata."""
-    return {"activity": {"story": value}}
+def story(value: str) -> Extra:
+    """Creates ``activity.story`` ``Extra``."""
+    return Extra("activity.story", value)
 
 
-BASELINE: Final[Extra] = Extra("activity.story", "baseline")
-INTERNAL: Final[Extra] = Extra("activity.story", "internal")
-METADATA: Final[Extra] = Extra("activity.story", "metadata")
-STRANGER: Final[Extra] = Extra("activity.story", "stranger")
+BASELINE: Final[Extra] = story("baseline")
+INTERNAL: Final[Extra] = story("internal")
+METADATA: Final[Extra] = story("metadata")
+STRANGER: Final[Extra] = story("stranger")

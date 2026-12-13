@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Iterator
 
 from wiretap.core.activity_scope import ActivityScope
-from wiretap.util.fork_logging import ForkLogging
+from wiretap.util.logging.observable_handler import ObservableHandler
 
 
 def configure(config: dict):
@@ -43,15 +43,15 @@ def begin_scope(
         yield activity_scope
 
 
-def fork(logger: logging.Logger, callback: Callable[[logging.LogRecord], None]) -> contextlib.AbstractContextManager[None]:
-    """Subscribes the fork to the logger."""
+def subscribe(logger: logging.Logger, callback: Callable[[logging.LogRecord], None]) -> contextlib.AbstractContextManager[None]:
+    """Subscribes the callback to the log-record stream."""
 
-    # core: Find the first reachable ForkLogging handler on this logger.
+    # core: Find the first reachable ObservableHandler handler on this logger.
     current: logging.Logger | None = logger
     while current is not None:
         for handler in current.handlers:
-            if isinstance(handler, ForkLogging):
-                return handler.into(callback)
+            if isinstance(handler, ObservableHandler):
+                return handler.subscribe(callback)
         current = current.parent if current.propagate else None
 
-    raise RuntimeError(f"ForkLogging is not reachable from logger \"{logger.name!r}\".")
+    raise RuntimeError(f"ObservableHandler is not reachable from logger \"{logger.name!r}\".")

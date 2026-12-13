@@ -12,10 +12,10 @@ class _Subscription:
     callback: Callable[[logging.LogRecord], None] | None
 
 
-class ForkLogging(logging.Handler):
+class ObservableHandler(logging.Handler):
     """Deliver records to callbacks registered in the current context.
 
-    Attach this handler to a logger, then use ``into`` to open a fork.
+    Attach this handler to a logger, then use ``subscribe`` to open a fork.
     Callbacks run synchronously, innermost first. Treat the record as
     read-only and keep callback logging off this handler's route.
     Logging from a context that inherited a closed fork raises ``RuntimeError``.
@@ -27,7 +27,7 @@ class ForkLogging(logging.Handler):
         self._subscriptions: ContextVar[tuple[_Subscription, ...]] = ContextVar("fork_logging_subscriptions", default=())
 
     @contextmanager
-    def into(self, callback: Callable[[logging.LogRecord], None]) -> Iterator[None]:
+    def subscribe(self, callback: Callable[[logging.LogRecord], None]) -> Iterator[None]:
         """Delivers records to ``callback`` until the scope exits."""
         subscription = _Subscription(callback)
         token = self._subscriptions.set((subscription, *self._subscriptions.get()))

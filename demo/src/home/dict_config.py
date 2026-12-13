@@ -3,7 +3,7 @@
 import logging
 from logging.handlers import TimedRotatingFileHandler
 
-from wiretap.util.buzz.logging import JsonFormatter, TextFormatter
+from wiretap.util.logging.formatting import JsonFormatter, TextFormatter
 
 
 config = {
