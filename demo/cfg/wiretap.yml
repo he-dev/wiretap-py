@@ -16,10 +16,6 @@ formatters:
       {asctime}.{msecs:03.0f} [{levelname:7s}]
       {activity[story]:>8}:{indent}{activity[about]}[{activity[event]}]: "{message}", properties: {properties}, src={source}, act={activity}
     indent: ":"
-    defaults:
-      activity:
-        event: None
-        story: "stranger"
   elastic_json:
     (): wiretap.util.logging.formatting.JsonFormatter
     encoders:
@@ -40,6 +36,11 @@ formatters:
       - wiretap.util.AddException
       - wiretap.util.RemoveNoneOrEmpty
 handlers:
+  wired:
+    class: wiretap.util.logging.ActivityHandler
+    defaults:
+      activity:
+        story: "stranger"
   console_full:
     class: logging.StreamHandler
     formatter: console_full
@@ -60,17 +61,9 @@ handlers:
     filename: "c:\\temp\\wiretap_elastic.log"
     formatter: elastic_json
     #level: DEBUG
-  observable:
-    class: wiretap.util.logging.ObservableHandler
+root:
+  handlers: [wired, console_lite, console_file, elastic_file]
+  level: DEBUG
 loggers:
-  root:
-    #handlers: [ "console", "file", "elastic_file" ]
-    #handlers: [ "console_full", "console_file", "elastic_file" ]
-    handlers: [ "console_lite", "console_file", "elastic_file", "observable" ]
-    #handlers: [ "elastic_file" ]
-    #handlers: [ "console" ]
-    #level: "INFO"
-    level: "DEBUG"
-    #level: "TRACE"
   PIL:
     level: "WARNING"

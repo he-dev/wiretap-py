@@ -6,7 +6,7 @@ import logging.config
 from collections.abc import Callable, Mapping
 from typing import Any, Iterator
 
-from wiretap.core.activity_scope import ActivityScope
+from wiretap.data.activity_scope import ActivityScope
 from wiretap.util.logging.observable_handler import ObservableHandler
 
 
@@ -43,15 +43,14 @@ def begin_scope(
         yield activity_scope
 
 
-def subscribe(logger: logging.Logger, callback: Callable[[logging.LogRecord], None]) -> contextlib.AbstractContextManager[None]:
-    """Subscribes the callback to the log-record stream."""
-
-    # core: Find the first reachable ObservableHandler handler on this logger.
-    current: logging.Logger | None = logger
-    while current is not None:
-        for handler in current.handlers:
-            if isinstance(handler, ObservableHandler):
-                return handler.subscribe(callback)
-        current = current.parent if current.propagate else None
-
-    raise RuntimeError(f"ObservableHandler is not reachable from logger \"{logger.name!r}\".")
+@contextlib.contextmanager
+def subscribe(callback: Callable[[logging.LogRecord], None]) -> Iterator[None]:
+    """Forwards records reaching the root logger from any task or thread until the scope exits."""
+    root = logging.getLogger()
+    handler = ObservableHandler(callback)
+    root.addHandler(handler)
+    try:
+        yield
+    finally:
+        root.removeHandler(handler)
+        handler.close()

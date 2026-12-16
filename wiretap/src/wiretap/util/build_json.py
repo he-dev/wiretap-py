@@ -56,12 +56,7 @@ class AddActivity(BuildJSON):
     root_keys = ("activity",)
 
     def __call__(self, record: logging.LogRecord, entry: Entry) -> Entry:
-        activity = record.__dict__.get("activity") or {
-            "about": None,
-            "event": None,
-            "depth": 0,
-        }
-        return entry | {"activity": activity}
+        return entry | {"activity": vars(record)["activity"]}
 
 
 class AddSource(BuildJSON):
@@ -86,7 +81,7 @@ class AddSource(BuildJSON):
         raise ValueError(f"Invalid logging level: {value!r}")
 
     def __call__(self, record: logging.LogRecord, entry: Entry) -> Entry:
-        activity = record.__dict__.get("activity", {})
+        activity = vars(record)["activity"]
         if activity.get("event") not in {"LAST", "BEEP"}:
             return entry
 
@@ -108,7 +103,7 @@ class AddProperties(BuildJSON):
         self.root_keys = (key,) if key is not None else ("properties",)
 
     def __call__(self, record: logging.LogRecord, entry: Entry) -> Entry:
-        properties = record.__dict__.get("properties")
+        properties = vars(record)["properties"]
         if self.key is not None:
             return entry | {self.key: properties}
 
@@ -116,7 +111,7 @@ class AddProperties(BuildJSON):
         # core: Properties values that conflict with reserved root keys stay in properties as fallback.
         root_keys = set(entry) | {self.key}
         entry["properties"] = {}
-        for key, value in (properties or {}).items():
+        for key, value in properties.items():
             if key in root_keys:
                 entry["properties"][key] = value
             else:
@@ -143,9 +138,9 @@ class AddTrace(BuildJSON):
     root_keys = ("trace",)
 
     def __call__(self, record: logging.LogRecord, entry: Entry) -> Entry:
-        return entry | {
-            "trace": record.__dict__.get("trace", None)
-        }
+        # The JSON schema omits trace when the record has only the default null IDs.
+        trace = vars(record)["trace"]
+        return entry | {"trace": trace if any(value is not None for value in trace.values()) else None}
 
 
 class AddException(BuildJSON):

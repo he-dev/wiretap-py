@@ -2,3 +2,4 @@
 
 from .formatting import JsonFormatter, TextFormatter
 from .observable_handler import ObservableHandler
+from .activity_handler import ActivityHandler

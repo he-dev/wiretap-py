@@ -4,36 +4,144 @@ from collections.abc import Iterator
 
 import pytest
 
-from wiretap import BASELINE, FIRST, INTERNAL, LAST, TICK, begin_scope, branch, subscribe
+from wiretap import BASELINE, FIRST, INTERNAL, LAST, TICK, begin_scope, branch, subscribe, wire
 from wiretap.data.activity_about import about
 from wiretap.data.record_buffer import RecordBuffer
 from wiretap.data.property import Property
 from wiretap.data.where_record import where_about, where_equals, where_exc, where_extra, where_in
-from wiretap.util.logging.observable_handler import ObservableHandler
+from wiretap.util.logging import ActivityHandler
 from wiretap.util.merge_extra import merge_extra
+from wiretap.util.render_message import render_message
 
 
 @pytest.fixture
-def logger() -> Iterator[logging.Logger]:
-    logger = logging.Logger(__name__, logging.DEBUG)
-    handler = ObservableHandler()
+def logger(caplog: pytest.LogCaptureFixture) -> Iterator[logging.Logger]:
+    caplog.set_level(logging.DEBUG, logger=__name__)
+    root = logging.getLogger()
+    activity_handler = ActivityHandler()
+    root.addHandler(activity_handler)
+    try:
+        yield logging.getLogger(__name__)
+    finally:
+        root.removeHandler(activity_handler)
+        activity_handler.close()
+
+
+def test_restores_record_defaults_after_leaving_an_activity(logger: logging.Logger) -> None:
+    captured = RecordBuffer()
+    with subscribe(captured):
+        with begin_scope("download", BASELINE, customer_id=42) as scope:
+            logger.info('Response: {"status": %s}', 200)
+            logger.info("Finished", extra=LAST)
+        logger.info("Outside")
+
+    plain, finished, outside = captured
+    assert plain.activity["about"] == "download"
+    assert plain.activity["story"] == BASELINE.value
+    assert plain.activity["elapsed_ms"] >= 0
+    assert plain.properties == {"customer_id": 42}
+    assert plain.trace == scope.trace.to_dict()
+    assert render_message(plain) == 'Response: {"status": 200}'
+    assert finished.activity["duration_ms"] >= plain.activity["elapsed_ms"]
+    assert "elapsed_ms" not in finished.activity
+    assert outside.activity == {"about": None, "depth": 0, "event": None}
+    assert outside.trace == {"id": None, "span_id": None, "parent_id": None}
+    assert outside.properties == {}
+
+
+def test_supplies_defaults_for_null_containers_without_replacing_null_properties(logger: logging.Logger) -> None:
+    captured = RecordBuffer()
+    with subscribe(captured):
+        logger.info("Plain", extra={"activity": None, "trace": None, "properties": None})
+        with begin_scope("import", customer_id=42):
+            logger.info("Anonymous", extra=Property("customer_id", None))
+
+    plain, anonymous = captured
+    assert plain.activity == {"about": None, "depth": 0, "event": None}
+    assert plain.trace == {"id": None, "span_id": None, "parent_id": None}
+    assert plain.properties == {}
+    assert anonymous.properties == {"customer_id": None}
+
+
+def test_applies_configured_defaults_before_scope_and_record_overrides(caplog: pytest.LogCaptureFixture) -> None:
+    logger = logging.getLogger(__name__)
+    caplog.set_level(logging.INFO, logger=logger.name)
+    handler = ActivityHandler(defaults={
+        "activity": {"story": "stranger"},
+        "properties": {"app": "demo", "source": "default"},
+    })
+    captured = RecordBuffer()
     logger.addHandler(handler)
     try:
-        yield logger
+        with subscribe(captured):
+            logger.info("Outside")
+            with begin_scope("import", BASELINE, source="scope"):
+                logger.info("Inside")
+                logger.info("Override", extra=Property("source", "record"))
     finally:
         logger.removeHandler(handler)
         handler.close()
+
+    outside, inside, override = captured
+    assert outside.activity["story"] == "stranger"
+    assert inside.activity["story"] == BASELINE.value
+    assert outside.properties == {"app": "demo", "source": "default"}
+    assert inside.properties == {"app": "demo", "source": "scope"}
+    assert override.properties == {"app": "demo", "source": "record"}
+
+
+def test_preserves_explicit_properties_and_restores_parent_scope(logger: logging.Logger) -> None:
+    captured = RecordBuffer()
+    with subscribe(captured), begin_scope("request", Property("http.method", "GET")) as parent:
+        with begin_scope("retry", Property("http.status", 503)):
+            logger.info("Recovered", extra=Property("http.status", 200))
+        logger.info("Done")
+
+    retry, done = captured
+    assert retry.properties == {"http": {"method": "GET", "status": 200}}
+    assert retry.trace["parent_id"] == parent.trace.span_id
+    assert done.properties == {"http": {"method": "GET"}}
+    assert done.trace == parent.trace.to_dict()
+
+
+def test_filters_concurrent_downloads_by_operation_id(logger: logging.Logger) -> None:
+    async def run() -> None:
+        started = asyncio.Event()
+        finished = asyncio.Event()
+        http = logger.getChild("http.client")
+        first = RecordBuffer(where_equals("properties.operation_id", "A"))
+        second = RecordBuffer(where_equals("properties.operation_id", "B"))
+
+        async def download() -> None:
+            with begin_scope("download", operation_id="B"), subscribe(second):
+                started.set()
+                await finished.wait()
+                http.info("Second download")
+
+        with begin_scope("batch") as batch, subscribe(first):
+            task = asyncio.create_task(download())
+            await started.wait()
+            with begin_scope("download", operation_id="A"):
+                http.info("First download")
+            finished.set()
+            await task
+
+        assert [record.getMessage() for record in first] == ["First download"]
+        assert [record.getMessage() for record in second] == ["Second download"]
+        assert all(record.trace["id"] == batch.trace.id for record in [*first, *second])
+
+    asyncio.run(run())
 
 
 def test_scope_can_nest(logger: logging.Logger) -> None:
     captured = RecordBuffer()
 
-    with subscribe(logger, captured):
-        with begin_scope("outer", BASELINE, foo="bar") as outer:
-            logger.debug("Outer activity started.", extra=outer(FIRST, INTERNAL))
-            with begin_scope("inner") as inner:
-                logger.info("Inner activity in progress.", extra=inner(TICK))
-                logger.info("Inner activity finished.", extra=inner(LAST, branch("complete")))
+    with subscribe(captured):
+        with begin_scope("outer", BASELINE, foo="bar"):
+            logger.debug("Outer activity started.", extra=wire(FIRST, INTERNAL))
+            with begin_scope("inner"):
+                logger.info("Inner activity in progress.", extra=wire(TICK))
+                logger.info("Inner activity finished.", extra=wire(LAST, branch("complete")))
 
     assert len(captured) == 3
     outer_start = (
@@ -69,12 +177,12 @@ def test_scope_can_nest(logger: logging.Logger) -> None:
 def test_scope_can_override_nested_properties(logger: logging.Logger) -> None:
     captured = RecordBuffer()
 
-    with subscribe(logger, captured):
+    with subscribe(captured):
         with begin_scope("outer", Property("request.id", 42), Property("request.method", "GET"), source="outer"):
-            with begin_scope("inner", Property("request.method", "POST"), source="inner") as inner:
+            with begin_scope("inner", Property("request.method", "POST"), source="inner"):
                 logger.info(
                     "Request completed.",
-                    extra=inner(
+                    extra=wire(
                         Property("request.status", 200),
                         Property("source", "positional"),
                         {"channel": "audit"},
@@ -90,23 +198,44 @@ def test_scope_can_override_nested_properties(logger: logging.Logger) -> None:
     assert record.channel == "audit"
 
 
-def test_scope_writes_measured_timing_with_record_metadata_overrides() -> None:
+def test_uses_the_activity_current_at_log_time_for_prepared_extra(logger: logging.Logger) -> None:
+    captured = RecordBuffer()
+    extra = wire(TICK, rows=3)
+    assert extra["activity"] == {"event": TICK.value}
+    assert extra["properties"] == {"rows": 3}
+    assert "trace" not in extra
+
+    with subscribe(captured), begin_scope("outer", customer_id=42):
+        with begin_scope("inner", customer_id=7) as inner:
+            logger.info("Customer {properties[customer_id]}", extra=extra)
+
+    [record] = captured
+    assert record.trace == inner.trace.to_dict()
+    assert record.activity["about"] == "inner"
+    assert record.properties == {"customer_id": 7, "rows": 3}
+    assert render_message(record) == "Customer 7"
+
+
+def test_uses_measured_timing_even_when_extra_overrides_record_metadata(logger: logging.Logger) -> None:
     trace_id = "a" * 32
     record_trace_id = "b" * 32
+    captured = RecordBuffer()
 
-    with begin_scope("process", trace_id=trace_id) as scope:
-        progress = scope({"activity": {"elapsed_ms": -1}})
-        extra = scope(
+    with subscribe(captured), begin_scope("process", trace_id=trace_id) as scope:
+        logger.info("Progress", extra=wire({"activity": {"elapsed_ms": -1}}))
+        extra = wire(
             LAST,
             about("display name"),
             {"activity": {"duration_ms": -1}, "trace": {"id": record_trace_id}},
         )
+        logger.info("Finished", extra=extra)
         assert scope.about == "process"
         assert scope.trace.id == trace_id
 
-    assert extra["activity"]["about"] == "display name"
-    assert 0 <= progress["activity"]["elapsed_ms"] <= extra["activity"]["duration_ms"]
-    assert extra["trace"]["id"] == record_trace_id
+    progress, finished = captured
+    assert finished.activity["about"] == "display name"
+    assert 0 <= progress.activity["elapsed_ms"] <= finished.activity["duration_ms"]
+    assert finished.trace["id"] == record_trace_id
 
 
 def test_begin_scope_rejects_empty_positional_properties() -> None:
@@ -115,27 +244,38 @@ def test_begin_scope_rejects_empty_positional_properties() -> None:
             pass
 
 
-def test_scope_extra_rejects_empty_positional_properties() -> None:
-    with begin_scope("process") as scope:
-        with pytest.raises(ValueError):
-            scope({"properties": {}}, source="record")
+def test_rejects_empty_positional_properties_in_wire() -> None:
+    with pytest.raises(ValueError):
+        wire({"properties": {}}, source="record")
 
-        assert scope(Property("options", {}), properties={})["properties"] == {
-            "options": {},
-            "properties": {},
-        }
+
+def test_preserves_empty_mappings_as_property_values() -> None:
+    assert wire(Property("options", {}), properties={})["properties"] == {
+        "options": {},
+        "properties": {},
+    }
+
+
+def test_stops_capturing_when_the_subscribed_block_raises(logger: logging.Logger) -> None:
+    captured = RecordBuffer()
+    with pytest.raises(ValueError), subscribe(captured):
+        logger.info("Starting")
+        raise ValueError("Invalid input")
+
+    logger.info("Recovered")
+    assert [record.getMessage() for record in captured] == ["Starting"]
 
 
 def test_failed_activity_logs_only_the_callers_exception(logger: logging.Logger) -> None:
     captured = RecordBuffer()
     error = ValueError("could not process items")
 
-    with subscribe(logger, captured), pytest.raises(ValueError) as raised:
-        with begin_scope("process", BASELINE, item_count=42) as scope:
+    with subscribe(captured), pytest.raises(ValueError) as raised:
+        with begin_scope("process", BASELINE, item_count=42):
             try:
                 raise error
             except ValueError:
-                logger.exception("Could not process items.", extra=scope())
+                logger.exception("Could not process items.")
                 raise
 
     assert raised.value is error
@@ -149,7 +289,7 @@ def test_failed_activity_logs_only_the_callers_exception(logger: logging.Logger)
 
 def test_where_can_match_exceptions(logger: logging.Logger) -> None:
     captured = RecordBuffer()
-    with subscribe(logger, captured):
+    with subscribe(captured):
         logger.error("Value error.", exc_info=ValueError("invalid"))
         logger.error("Key error.", exc_info=KeyError("missing"))
         logger.error("Runtime error.", exc_info=RuntimeError("failed"))
@@ -173,9 +313,9 @@ def test_fork_captures_only_records_logged_inside_it(logger: logging.Logger) -> 
     forked = RecordBuffer()
     inside = Property("test.case", "inside")
 
-    with subscribe(logger, observed):
+    with subscribe(observed):
         logger.info("Before fork entry.", extra=Property("test.case", "before"))
-        with subscribe(logger, forked):
+        with subscribe(forked):
             logger.info("Inside the fork.", extra=inside)
         logger.info("After fork exit.", extra=Property("test.case", "after"))
 
@@ -189,7 +329,7 @@ def test_fork_can_apply_where(logger: logging.Logger) -> None:
     captured = RecordBuffer(where_about("process"))
     process = about("process")
 
-    with subscribe(logger, captured):
+    with subscribe(captured):
         logger.info("Started.", extra=merge_extra(process, Property("test.case", "started")))
         logger.error(
             "Unrelated failure.",
@@ -213,27 +353,48 @@ def test_where_in_requires_at_least_one_value() -> None:
         where_in(where_about)
 
 
-def test_async_task_cannot_log_through_closed_fork(logger: logging.Logger) -> None:
+def test_captures_logs_from_a_task_started_before_subscription(logger: logging.Logger) -> None:
+    captured = RecordBuffer()
+
+    async def run() -> None:
+        started = asyncio.Event()
+        proceed = asyncio.Event()
+
+        async def worker() -> None:
+            started.set()
+            await proceed.wait()
+            logger.info("Worker")
+
+        task = asyncio.create_task(worker())
+        await started.wait()
+        with subscribe(captured):
+            logger.info("Subscriber")
+            proceed.set()
+            await task
+        logger.info("After subscription")
+
+    asyncio.run(run())
+    assert [record.getMessage() for record in captured] == ["Subscriber", "Worker"]
+
+
+def test_keeps_outer_subscription_active_when_worker_outlives_inner_subscription(logger: logging.Logger) -> None:
     observed = RecordBuffer()
     forked = RecordBuffer()
 
-    async def log_after_fork_exit() -> None:
+    async def run() -> None:
         ready = asyncio.Event()
 
         async def worker() -> None:
             await ready.wait()
-            logger.info("Worker logs through a closed fork.", extra=Property("test.case", "worker"))
+            logger.info("Worker")
 
-        with subscribe(logger, observed):
-            with subscribe(logger, forked):
+        with subscribe(observed):
+            with subscribe(forked):
                 task = asyncio.create_task(worker())
-
             ready.set()
-            with pytest.raises(RuntimeError, match="The fork scope has ended"):
-                await task
-            logger.info("Parent logs through its open fork.", extra=Property("test.case", "parent"))
+            await task
+            logger.info("Parent")
 
-    asyncio.run(log_after_fork_exit())
-
+    asyncio.run(run())
     assert not forked
-    assert [record.properties["test"]["case"] for record in observed] == ["parent"]
+    assert [record.getMessage() for record in observed] == ["Worker", "Parent"]

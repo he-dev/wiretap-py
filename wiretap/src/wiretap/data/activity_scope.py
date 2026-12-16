@@ -3,17 +3,15 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Mapping
 from contextvars import ContextVar
-from typing import Any, ClassVar, Iterator, Optional, cast
+from typing import Any, ClassVar, Iterator, Optional
 
 from wiretap.data.stopwatch import Stopwatch
 from wiretap.data.trace_w3c import TraceW3C
-from wiretap.util.format_data import USE_FORMAT_MAP
-from wiretap.util.merge_extra import merge_extra
 
 
 class ActivityScope:
     """
-    This class represents a single activity.
+    Represents a single activity.
     """
 
     _stack: ClassVar[ContextVar[Optional["ActivityScope"]]] = ContextVar("current_activity", default=None)
@@ -51,40 +49,9 @@ class ActivityScope:
         self.state: tuple[Mapping[str, Any], ...] = parent.state + state if parent else state
         self._stopwatch: Stopwatch = Stopwatch()
 
-    def __call__(self, *args: Mapping[str, Any], **kwargs) -> dict[str, Any]:
-        return self.extra(*args, **kwargs)
-
     @property
     def elapsed_ms(self) -> int:
         return self._stopwatch.elapsed.duration_ms
-
-    def extra(self, *args: Mapping[str, Any], **kwargs) -> dict[str, Any]:
-        """
-        Creates extra with values from all scopes and events.
-        """
-        for arg in args:
-            match arg:
-                case {"properties": Mapping() as properties} if not properties:
-                    raise ValueError(f"Positional arg \"{arg}\" is empty.")
-
-        defaults = {
-            USE_FORMAT_MAP: True,
-            "activity": {
-                "about": self.about,
-                "depth": self.depth,
-            },
-            "properties": {},
-            "trace": self.trace.to_dict(),
-        }
-
-        extra = merge_extra(defaults, *self.state, *args, {"properties": kwargs})
-
-        # core: Use the "last" event to choose the timing type.
-        activity = cast(Mapping[str, object], extra["activity"])
-        timing_key = "duration_ms" if activity.get("event") == "last" else "elapsed_ms"
-        extra["activity"] = {**activity, timing_key: self.elapsed_ms}
-
-        return extra
 
     def __iter__(self) -> Iterator["ActivityScope"]:
         current: Optional["ActivityScope"] = self

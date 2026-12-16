@@ -4,9 +4,10 @@ from .data.activity_event import event, FIRST, LAST, BEEP, TICK
 from .data.activity_toast import toast, NEXT, VETO, OKAY, INFO, FAIL
 from .data.activity_branch import branch, UNSET
 from .data.benchmark import Benchmark
+from .util import wire
 
 __all__ = [
-    "configure", "begin_scope", "subscribe",
+    "configure", "begin_scope", "subscribe", "wire",
     "story", "BASELINE", "INTERNAL", "METADATA",
     "event", "FIRST", "LAST", "BEEP", "TICK",
     "toast", "NEXT", "VETO", "OKAY", "INFO", "FAIL",

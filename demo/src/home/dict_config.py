@@ -3,6 +3,7 @@
 import logging
 from logging.handlers import TimedRotatingFileHandler
 
+from wiretap.util.logging import ActivityHandler
 from wiretap.util.logging.formatting import JsonFormatter, TextFormatter
 
 
@@ -26,7 +27,7 @@ config = {
             "datefmt": "%Y-%m-%d %H:%M:%S",
             "fmt": (
                 '{asctime}.{msecs:03.0f} [{levelname:7s}] '
-                '{activity[channel]}: {indent}{activity[about]}[{activity[event]}]: '
+                '{activity[story]}: {indent}{activity[about]}[{activity[event]}]: '
                 '"{message}", properties: {properties}'
             ),
         },
@@ -34,29 +35,33 @@ config = {
             "()": JsonFormatter,
             # JsonFormatter resolves encoder and pipeline definitions by import path.
             "encoders": [
-                "wiretap.util.buzz.EncodeDateTime",
-                "wiretap.util.buzz.EncodeUUID",
-                "wiretap.util.buzz.EncodeSet",
-                "wiretap.util.buzz.EncodePath",
-                "wiretap.util.buzz.EncodeToDict",
+                "wiretap.util.EncodeDateTime",
+                "wiretap.util.EncodeUUID",
+                "wiretap.util.EncodeSet",
+                "wiretap.util.EncodePath",
+                "wiretap.util.EncodeToDict",
             ],
             "pipeline": [
-                "wiretap.util.buzz.AddTimestamp",
-                "wiretap.util.buzz.AddMessage",
-                "wiretap.util.buzz.AddActivity",
-                "wiretap.util.buzz.AddProperties",
-                "wiretap.util.buzz.EnsureContent",
-                "wiretap.util.buzz.AddTrace",
+                "wiretap.util.AddTimestamp",
+                "wiretap.util.AddMessage",
+                "wiretap.util.AddActivity",
+                "wiretap.util.AddProperties",
+                "wiretap.util.EnsureContent",
+                "wiretap.util.AddTrace",
                 {
-                    "()": "wiretap.util.buzz.AddSource",
+                    "()": "wiretap.util.AddSource",
                     "include_when": [logging.DEBUG, logging.ERROR, logging.CRITICAL],
                 },
-                "wiretap.util.buzz.AddException",
-                "wiretap.util.buzz.RemoveNoneOrEmpty",
+                "wiretap.util.AddException",
+                "wiretap.util.RemoveNoneOrEmpty",
             ],
         },
     },
     "handlers": {
+        "wired": {
+            "()": ActivityHandler,
+            "defaults": {"activity": {"story": "stranger"}},
+        },
         "console_full": {
             "()": logging.StreamHandler,
             "formatter": "console_full",
@@ -79,7 +84,7 @@ config = {
         },
     },
     "root": {
-        "handlers": ["console_lite", "console_file", "elastic_file"],
+        "handlers": ["wired", "console_lite", "console_file", "elastic_file"],
         "level": logging.DEBUG,
     },
     "loggers": {

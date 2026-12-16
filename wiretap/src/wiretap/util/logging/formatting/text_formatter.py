@@ -6,36 +6,14 @@ from wiretap.util.render_message import render_message
 
 class TextFormatter(logging.Formatter):
 
-    def __init__(self, *args, indent: str = ".", defaults=None, **kwargs):
-        super().__init__(*args, defaults=defaults, **kwargs)
+    def __init__(self, *args, indent: str = ".", **kwargs):
+        super().__init__(*args, **kwargs)
         self.indent = indent
-        self.defaults = defaults or {}
 
     def format(self, record: logging.LogRecord):
-        # meta: Adds Wiretap's extra to the record so that the formatter won't crash outside activity scope.
-
+        # Keep text rendering local so later handlers still receive the original message and arguments.
         record = copy(record)
-        fields = vars(record)  # util: Shortens "record.__dict__".
-
-        # core: Apply built-in defaults, configured defaults, then the record's values.
-        fields["activity"] = {
-            "about": None,
-            "depth": 0,
-            **self.defaults.get("activity", {}),
-            **(fields.get("activity") or {}),
-        }
-        fields["trace"] = {
-            "id": None,
-            "span_id": None,
-            "parent_id": None,
-            **self.defaults.get("trace", {}),
-            **(fields.get("trace") or {}),
-        }
-        fields["properties"] = {
-            **self.defaults.get("properties", {}),
-            **(fields.get("properties") or {}),
-        }
-
+        fields = vars(record)
         activity = fields["activity"]
         fields["indent"] = self.indent * activity["depth"]
         is_debug = logging.getLogger(record.name).isEnabledFor(logging.DEBUG)
@@ -49,7 +27,7 @@ class TextFormatter(logging.Formatter):
                 "line": record.lineno
             }
         else:
-            fields["source"] = fields.get("source", {})
+            fields.setdefault("source", {})
 
         record.msg = render_message(record)
         record.args = ()
