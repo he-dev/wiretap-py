@@ -29,15 +29,15 @@ formatters:
       - wiretap.util.AddMessage
       - wiretap.util.AddActivity
       - wiretap.util.AddProperties
-      - wiretap.util.EnsureContent
       - wiretap.util.AddTrace
-      - "()": wiretap.util.AddSource
-        include_when: [DEBUG, ERROR, CRITICAL]
+      - wiretap.util.AddSource
       - wiretap.util.AddException
       - wiretap.util.RemoveNoneOrEmpty
 handlers:
   wired:
     class: wiretap.util.logging.ActivityHandler
+    with_source:
+      on_event: [fail, halt]
     defaults:
       activity:
         story: "stranger"

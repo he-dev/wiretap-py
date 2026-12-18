@@ -11,23 +11,11 @@ class TextFormatter(logging.Formatter):
         self.indent = indent
 
     def format(self, record: logging.LogRecord):
-        # Keep text rendering local so later handlers still receive the original message and arguments.
+        # core: Keeping text rendering local so later handlers still receive the original message and arguments.
         record = copy(record)
         fields = vars(record)
-        activity = fields["activity"]
-        fields["indent"] = self.indent * activity["depth"]
-        is_debug = logging.getLogger(record.name).isEnabledFor(logging.DEBUG)
-        is_last = activity.get("event") == "LAST"
-        is_error = record.levelno >= logging.ERROR
 
-        if (is_debug and is_last) or is_error:
-            fields["source"] = {
-                "func": record.funcName,
-                "file": record.filename,
-                "line": record.lineno
-            }
-        else:
-            fields.setdefault("source", {})
+        fields["indent"] = self.indent * fields["activity"]["depth"]
 
         record.msg = render_message(record)
         record.args = ()

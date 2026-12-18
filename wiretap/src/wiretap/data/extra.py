@@ -1,34 +1,47 @@
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
 
 
-@dataclass(frozen=True)
-class Extra(Mapping[str, object]):
-    """Implements Mapping so logging can read the nested fields directly from `extra=`.
+class Extra(dict[Any, Any]):
+    """Merges nested logging fields recursively, giving later values precedence."""
 
-    >>> import logging
-    >>> last = Extra("activity.event", "last")
-    >>> dict(last)
-    {'activity': {'event': 'last'}}
-    >>> logging.getLogger(__name__).info("Done", extra=last)
-    """
+    @classmethod
+    def from_path(cls, path: str, value: object) -> Extra:
+        """Creates nested fields from a dotted path."""
+        key, *parts = path.split(".")
+        for part in reversed(parts):
+            value = {part: value}
+        return cls({key: value})
 
-    key: str
-    value: object
+    def __or__(self, other: Any) -> Extra:
+        if not isinstance(other, Mapping):
+            return NotImplemented
+        merged = Extra(self)
+        merged |= other
+        return merged
 
-    def __getitem__(self, key: str) -> object:
-        outer_key, *inner_keys = self.key.split(".")
-        if key != outer_key:
-            raise KeyError(key)
+    def __ror__(self, other: Any) -> Extra:
+        if not isinstance(other, Mapping):
+            return NotImplemented
+        merged = Extra(other)
+        merged |= self
+        return merged
 
-        value = self.value
-        for inner_key in reversed(inner_keys):
-            value = {inner_key: value}
-        return value
+    def __ior__(self, other: Any) -> Extra:
+        if not isinstance(other, Mapping):
+            other = dict(other)
+        for key, value in other.items():
+            current = self.get(key)
+            if isinstance(current, Mapping) and isinstance(value, Mapping):
+                nested = Extra(current)
+                nested |= value
+                value = nested
+            self[key] = value
+        return self
 
-    def __iter__(self) -> Iterator[str]:
-        yield self.key.partition(".")[0]
 
-    # core: Always returns 1 because there is always a single key.
-    def __len__(self) -> int:
-        return 1
+def extra(key: str, value: object) -> Extra:
+    """Creates a custom property from a dotted path under ``properties``."""
+    return Extra.from_path(f"properties.{key}", value)

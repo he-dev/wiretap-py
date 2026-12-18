@@ -133,4 +133,7 @@ dmypy.json
 /.idea
 /.stuff
 /wiretap/.idea
+/wiretap/dist
+/wiretap/.dist
 **/.dist
+/scripts

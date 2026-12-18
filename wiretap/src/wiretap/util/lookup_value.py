@@ -1,12 +1,12 @@
 from collections.abc import Mapping
 
 
-def lookup_value(source: Mapping[str, object], key: str) -> object:
-    """Searches a value from a nested mapping.
+def lookup_value(key: str, source: Mapping[str, object]) -> object:
+    """Looks up a value in a nested mapping.
 
     Args:
-        source: The mapping to start the lookup from.
         key: A dotted selector such as `activity.event`.
+        source: The mapping to start the lookup from.
 
     Returns:
         The value at `key`, which may be `None`.

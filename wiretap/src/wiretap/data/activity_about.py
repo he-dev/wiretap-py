@@ -8,4 +8,4 @@ from wiretap.data.extra import Extra
 
 def about(value: str) -> Extra:
     """Creates ``activity.about`` ``Extra``."""
-    return Extra("activity.about", value)
+    return Extra.from_path("activity.about", value)

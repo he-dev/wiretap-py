@@ -48,10 +48,7 @@ config = {
                 "wiretap.util.AddProperties",
                 "wiretap.util.EnsureContent",
                 "wiretap.util.AddTrace",
-                {
-                    "()": "wiretap.util.AddSource",
-                    "include_when": [logging.DEBUG, logging.ERROR, logging.CRITICAL],
-                },
+                "wiretap.util.AddSource",
                 "wiretap.util.AddException",
                 "wiretap.util.RemoveNoneOrEmpty",
             ],
@@ -60,6 +57,7 @@ config = {
     "handlers": {
         "wired": {
             "()": ActivityHandler,
+            "with_source": {"on_event": ["fail", "halt"]},
             "defaults": {"activity": {"story": "stranger"}},
         },
         "console_full": {

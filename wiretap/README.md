@@ -12,7 +12,7 @@ propagation disabled never reach the root.
 ```python
 import logging
 
-from wiretap import BASELINE, FIRST, LAST, begin_scope, configure, subscribe
+from wiretap import BASELINE, INIT, OKAY, begin_scope, configure, subscribe
 
 configure({
     "version": 1,
@@ -32,9 +32,9 @@ records = []
 
 with subscribe(records.append):
     with begin_scope("import", BASELINE, workflow_id=42):
-        logger.info("Starting", extra=FIRST)
+        logger.info("Starting", extra=INIT)
         logger.info("Processing %s rows", 12)
-        logger.info("Finished", extra=LAST)
+        logger.info("Finished", extra=OKAY)
 
 assert records[1].properties["workflow_id"] == 42
 ```
@@ -45,21 +45,73 @@ are a depth of zero, null activity name and event, empty properties and null tra
 Configure shared defaults on `wired`. Wiretap's text and JSON formatters expect this
 handler to run first.
 
+### Source information
+
+Set `with_source` on the activity handler to include the logging function,
+filename and line number for selected event codes.
+
+```yaml
+handlers:
+  wired:
+    class: wiretap.util.logging.ActivityHandler
+    with_source:
+      on_event: [fail, halt]
+```
+
+Use `with_source: true` for every record. Omit the option to disable automatic
+source capture. The event list controls only source details. All records still
+reach the configured handlers and subscribers.
+
+Text templates can use `{source}`. In JSON pipelines, replace the previous
+`AddSource` configuration with `wiretap.util.AddSource` and place
+`wiretap.util.RemoveNoneOrEmpty` later to omit empty source dictionaries.
+
+### Activity fields
+
 Configured values override built-in defaults. Nested scopes inherit parent properties.
 Inner scopes override outer scopes, and explicit record fields take precedence.
-Within a scope the handler measures `duration_ms` for `LAST` and `elapsed_ms` otherwise.
 
-Ordinary logging calls keep Python's message syntax. `wire()` combines explicit
-event fields and enables brace interpolation in text and JSON formatters.
-It works with or without an activity. `ActivityHandler` reads the scope active
-when the record is logged, even if the caller prepared `extra` earlier.
+`INIT` sets `activity.event` to `init` and leaves the status unset.
+`VETO`, `HALT`, `FAIL` and `OKAY` set the corresponding lowercase event code
+and `activity.status` to `ended`. Within a scope, the handler measures
+`duration_ms` when the status is `ended` and `elapsed_ms` otherwise.
+Custom events can opt in with `event("cancelled") | ENDED`.
+
+`Extra` is a dictionary. The `|` operator merges nested mappings recursively
+when either operand is an `Extra`. Later values win. Use `|=` to update an
+`Extra` in place. Use `|` with shared constants such as `OKAY` to leave them intact.
 
 ```python
-from wiretap import LAST, begin_scope, wire
+from wiretap import Extra, INTERNAL, OKAY, extra
+from wiretap.data.where_record import where_extra
 
-extra = wire(LAST, rows=3)
+customer = extra("customer.id", 42)
+assert customer == Extra.from_path("properties.customer.id", 42)
+fields = OKAY | INTERNAL | customer
+logger.info("Finished", extra=fields)
+matches = where_extra(fields)
+```
+
+`where_extra(fields)` takes one mapping, matches its fields recursively and allows additional
+fields in the record. Use `where_extra(ENDED)` to select all ended records.
+
+The top-level names `VETO`, `FAIL` and `OKAY` now represent events.
+Use `toast("veto")`, `toast("fail")` or `toast("okay")` for the previous toast values.
+
+Ordinary logging calls keep Python's message syntax. `wire()` combines explicit
+event fields and enables brace interpolation in text and JSON formatters
+with or without an activity. Pass shared mappings and keyword properties to
+`begin_scope()`. Keep `wire()` on individual logging calls because a wired
+mapping in the scope enables interpolation for every record in that scope.
+`ActivityHandler` reads the scope active when the record is logged, even if
+the caller prepared `extra` earlier.
+
+```python
+from wiretap import OKAY, begin_scope, wire
+
+prepared = wire(OKAY, rows=3)
 with begin_scope("load", workflow_id=42):
-    logger.info("Loaded {properties[rows]} rows for {properties[workflow_id]}", extra=extra)
+    logger.info("Loaded {properties[rows]} rows for {properties[workflow_id]}", extra=prepared)
 ```
 
 ## Subscriptions

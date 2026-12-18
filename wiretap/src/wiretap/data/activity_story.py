@@ -5,7 +5,7 @@ from wiretap.data.extra import Extra
 
 def story(value: str) -> Extra:
     """Creates ``activity.story`` ``Extra``."""
-    return Extra("activity.story", value)
+    return Extra.from_path("activity.story", value)
 
 
 BASELINE: Final[Extra] = story("baseline")

@@ -1,14 +1,16 @@
 from typing import Final
 
+from wiretap.data.activity_status import ENDED
 from wiretap.data.extra import Extra
 
 
 def event(value: str) -> Extra:
-    """Creates ``activity.event`` ``Extra``."""
-    return Extra("activity.event", value)
+    """Creates an extra field for ``activity.event``."""
+    return Extra.from_path("activity.event", value)
 
 
-FIRST: Final[Extra] = event("first")
-LAST: Final[Extra] = event("last")
-BEEP: Final[Extra] = event("beep")
-TICK: Final[Extra] = event("tick")
+INIT: Final = event("init")
+VETO: Final = event("veto") | ENDED
+HALT: Final = event("halt") | ENDED
+FAIL: Final = event("fail") | ENDED
+OKAY: Final = event("okay") | ENDED

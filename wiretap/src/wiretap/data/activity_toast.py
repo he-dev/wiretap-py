@@ -5,7 +5,7 @@ from wiretap.data.extra import Extra
 
 def toast(value: str) -> Extra:
     """Creates ``activity.toast`` ``Extra``."""
-    return Extra("activity.toast", value)
+    return Extra.from_path("activity.toast", value)
 
 
 NEXT: Final[Extra] = toast("next")

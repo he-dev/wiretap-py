@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Mapping
 from contextvars import ContextVar
-from typing import Any, ClassVar, Iterator, Optional
+from typing import ClassVar, Iterator, Optional
 
+from wiretap.data.extra import Extra
 from wiretap.data.stopwatch import Stopwatch
 from wiretap.data.trace_w3c import TraceW3C
 
@@ -19,7 +19,7 @@ class ActivityScope:
     def __init__(
             self,
             about: str,
-            state: tuple[Mapping[str, Any], ...],
+            state: Extra,
             trace_id: str | None,
             parent: Optional["ActivityScope"] = None,
             parent_id: str | None = None,
@@ -29,7 +29,7 @@ class ActivityScope:
 
         Args:
             about: The name of the activity.
-            state: The input mappings collected when the scope begins.
+            state: The fields supplied when the scope begins.
             trace_id: The trace ID for the activity.
             parent: The parent activity.
             parent_id: External parent span ID, taking precedence over the local parent span ID.
@@ -46,7 +46,7 @@ class ActivityScope:
                 resolved_parent_id = parent.trace.span_id
         self.trace: TraceW3C = TraceW3C.create(trace_id=resolved_trace_id, parent_id=resolved_parent_id)
         # core: Keeps outer inputs first so inner scopes can override them without a parent walk for each record.
-        self.state: tuple[Mapping[str, Any], ...] = parent.state + state if parent else state
+        self.state: Extra = parent.state | state if parent else state
         self._stopwatch: Stopwatch = Stopwatch()
 
     @property
@@ -65,7 +65,7 @@ class ActivityScope:
     def push(
             cls: type[ActivityScope],
             about: str,
-            state: tuple[Mapping[str, Any], ...],
+            state: Extra,
             trace_id: str | None = None,
             parent_id: str | None = None,
     ) -> Iterator["ActivityScope"]:

@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import reduce
 from logging import LogRecord
 from operator import or_
 from typing import TypeVar
 
-from wiretap.data.extra import Extra
 from wiretap.data.where import Where
 from wiretap.util.lookup_value import lookup_value
 
@@ -20,8 +19,8 @@ _Value = TypeVar("_Value")
 def where_in(where: Callable[[_Value], Where], *values: _Value) -> Where:
     """Matches any of the conditions built from one or more values."""
     # Calls where once per value and combines the resulting filters with |.
-    # where_in(where_about, "process", "cleanup") builds
-    # where_about("process") | where_about("cleanup").
+    # where_in(where_extra, OKAY, FAIL) builds
+    # where_extra(OKAY) | where_extra(FAIL).
     return reduce(or_, map(where, values))
 
 
@@ -30,7 +29,7 @@ def where(key: str, predicate: Callable[[object], bool]) -> Where:
 
     def matches_field(record: LogRecord) -> bool:
         try:
-            value = lookup_value(vars(record), key)
+            value = lookup_value(key, vars(record))
         except KeyError:
             return False
         return predicate(value)
@@ -48,29 +47,30 @@ def where_equals(key: str, expected: object) -> Where:
     return where(key, lambda value: value == expected)
 
 
-def where_extra(extra: Extra) -> Where:
-    return where_equals(extra.key, extra.value)
+def where_extra(extra: Mapping[str, object]) -> Where:
+    """Matches every supplied field recursively, allowing additional record fields."""
+    def matches(record: LogRecord) -> bool:
+        pending: list[tuple[Mapping, Mapping]] = [(extra, vars(record))]
+        while pending:
+            expected, actual = pending.pop()
+            for key, value in expected.items():
+                if key not in actual:
+                    return False
+                candidate = actual[key]
+                if isinstance(value, Mapping):
+                    if not isinstance(candidate, Mapping):
+                        return False
+                    pending.append((value, candidate))
+                elif value != candidate:
+                    return False
+        return True
+
+    return Where(matches)
 
 
 def where_matches(key: str, pattern: str | re.Pattern[str]) -> Where:
     regex = re.compile(pattern)
     return where(key, lambda value: isinstance(value, str) and regex.fullmatch(value) is not None)
-
-
-def where_about(about: str) -> Where:
-    return where_equals("activity.about", about)
-
-
-def where_event(event: str) -> Where:
-    return where_equals("activity.event", event)
-
-
-def where_story(story: str) -> Where:
-    return where_equals("activity.story", story)
-
-
-def where_branch(branch: str) -> Where:
-    return where_equals("activity.branch", branch)
 
 
 def where_exc(exc_type: type[BaseException] = BaseException) -> Where:

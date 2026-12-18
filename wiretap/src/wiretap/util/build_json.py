@@ -62,39 +62,8 @@ class AddActivity(BuildJSON):
 class AddSource(BuildJSON):
     root_keys = ("source",)
 
-    def __init__(self, include_when: list[int | str] | None = None):
-        self.include_when: set[int] = set()
-        if include_when is not None:
-            for level in include_when:
-                self.include_when.add(self._resolve_level(level))
-
-    @staticmethod
-    def _resolve_level(value: int | str) -> int:
-        match value:
-            case int():
-                return value
-            case str():
-                match logging.getLevelName(value.strip().upper()):
-                    case int(level):
-                        return level
-
-        raise ValueError(f"Invalid logging level: {value!r}")
-
-    def __call__(self, record: logging.LogRecord, entry: Entry) -> Entry:
-        activity = vars(record)["activity"]
-        if activity.get("event") not in {"LAST", "BEEP"}:
-            return entry
-
-        if record.levelno in self.include_when:
-            return entry | {
-                "source": {
-                    "func": record.funcName,
-                    "file": record.filename,
-                    "line": record.lineno,
-                },
-            }
-
-        return entry
+    def __call__(self, record: LogRecord, entry: Entry) -> Entry:
+        return entry | {"source": vars(record)["source"]}
 
 
 class AddProperties(BuildJSON):
@@ -121,17 +90,6 @@ class AddProperties(BuildJSON):
             entry["properties"]["beep_code"] = "rooted-properties-must-be-unique"
 
         return entry
-
-
-class EnsureContent(BuildJSON):
-    """Sets properties.content to stranger when content is not set. Use after AddProperties."""
-
-    root_keys = ("properties",)
-
-    def __call__(self, record: logging.LogRecord, entry: Entry) -> Entry:
-        properties = dict(entry.get("properties") or {})
-        properties.setdefault("content", "stranger")
-        return entry | {"properties": properties}
 
 
 class AddTrace(BuildJSON):

@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Iterator
 
 from wiretap.data.activity_scope import ActivityScope
+from wiretap.data.extra import Extra
 from wiretap.util.logging.observable_handler import ObservableHandler
 
 
@@ -28,12 +29,11 @@ def begin_scope(
     """
     Begins a new activity.
     """
+    state = Extra()
     for arg in args:
-        match arg:
-            case {"properties": Mapping() as properties} if not properties:
-                raise ValueError(f"Positional arg \"{arg}\" is empty.")
-
-    state = (*args, {"properties": kwargs}) if kwargs else args
+        state |= arg
+    if kwargs:
+        state |= Extra(properties=kwargs)
     with ActivityScope.push(
             about=about,
             state=state,
@@ -45,7 +45,7 @@ def begin_scope(
 
 @contextlib.contextmanager
 def subscribe(callback: Callable[[logging.LogRecord], None]) -> Iterator[None]:
-    """Forwards records reaching the root logger from any task or thread until the scope exits."""
+    """Registers an ``ObservableHandler`` that forwards records to the ``callback`` until the context exits."""
     root = logging.getLogger()
     handler = ObservableHandler(callback)
     root.addHandler(handler)
