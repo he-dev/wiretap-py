@@ -32,9 +32,9 @@ records = []
 
 with subscribe(records.append):
     with begin_scope("import", BASELINE, workflow_id=42):
-        logger.info("Starting", extra=INIT)
+        logger.info("Starting", INIT)
         logger.info("Processing %s rows", 12)
-        logger.info("Finished", extra=OKAY)
+        logger.info("Finished", OKAY)
 
 assert records[1].properties["workflow_id"] == 42
 ```
@@ -88,7 +88,7 @@ from wiretap.data.where_record import where_extra
 customer = extra("customer.id", 42)
 assert customer == Extra.from_path("properties.customer.id", 42)
 fields = OKAY | INTERNAL | customer
-logger.info("Finished", extra=fields)
+logger.info("Finished", fields)
 matches = where_extra(fields)
 ```
 
@@ -98,21 +98,34 @@ fields in the record. Use `where_extra(ENDED)` to select all ended records.
 The top-level names `VETO`, `FAIL` and `OKAY` now represent events.
 Use `toast("veto")`, `toast("fail")` or `toast("okay")` for the previous toast values.
 
-Ordinary logging calls keep Python's message syntax. `wire()` combines explicit
-event fields and enables brace interpolation in text and JSON formatters
-with or without an activity. Pass shared mappings and keyword properties to
-`begin_scope()`. Keep `wire()` on individual logging calls because a wired
-mapping in the scope enables interpolation for every record in that scope.
-`ActivityHandler` reads the scope active when the record is logged, even if
-the caller prepared `extra` earlier.
+### Positional extras and interpolation
+
+Pass `Extra` instances directly to a logging call. `ActivityHandler` merges them
+from left to right and leaves ordinary arguments for Python's `%` formatting.
+Explicit `extra=` fields take precedence over positional fields. A positional
+`Extra` enables brace interpolation in Wiretap's text and JSON formatters.
+Use `WIRED` to interpolate fields already present on the record.
 
 ```python
-from wiretap import OKAY, begin_scope, wire
+from wiretap import OKAY, WIRED, begin_scope, branch, extra
 
-prepared = wire(OKAY, rows=3)
 with begin_scope("load", workflow_id=42):
-    logger.info("Loaded {properties[rows]} rows for {properties[workflow_id]}", extra=prepared)
+    logger.info("Workflow {properties[workflow_id]}", WIRED)
+    logger.info("Loaded %s rows from {properties[table]}", 3, extra("table", "orders"))
+    logger.info("Finished in {activity[duration_ms]} ms", OKAY, branch("complete"))
 ```
+
+A plain dictionary passed positionally remains a formatting argument. Native
+`extra=` adds fields without enabling interpolation unless you include `WIRED`.
+
+```python
+logger.info("Loaded rows", extra={"properties": {"rows": 3}})
+logger.info("Loaded {properties[rows]} rows", extra=WIRED | {"properties": {"rows": 3}})
+```
+
+The activity handler must run before any handler formats or queues the record.
+When using positional extras, check handlers attached directly to child loggers
+as well. To print an `Extra` as a regular `%s` value, pass `dict(fields)`.
 
 ## Subscriptions
 

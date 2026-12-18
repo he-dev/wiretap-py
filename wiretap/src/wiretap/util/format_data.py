@@ -1,9 +1,27 @@
 from typing import Final
 
+from wiretap.data.extra import Extra
+
 
 USE_FORMAT_MAP: Final = "_format_map"
 """
 Log record key that enables brace/dict interpolation against the record's fields inside message templates like: ``"Hello, {name}!"``
+"""
+
+
+WIRED: Final = Extra({USE_FORMAT_MAP: True})
+"""
+Enables brace-style interpolation of log record fields in message templates.
+
+Positional Extra arguments implicitly enable interpolation. WIRED allows
+interpolation without supplying additional fields.
+
+Requires ``ActivityHandler`` to be registered before any handler that formats
+or queues the record.
+
+Example:
+    with begin_scope("download", customer_id=42):
+        logger.info("Customer {properties[customer_id]}", WIRED)
 """
 
 

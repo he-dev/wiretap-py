@@ -4,23 +4,23 @@ import logging
 import time
 from logging import LogRecord
 
-from wiretap import begin_scope, subscribe, branch, INIT, OKAY, BASELINE, INTERNAL, wire
+from wiretap import begin_scope, subscribe, branch, extra, INIT, OKAY, BASELINE, INTERNAL, WIRED
 
 logger = logging.getLogger(__name__)
 
 
 def log_demo():
-    logger.info("Message without activity.", extra=INTERNAL)
+    logger.info("Message without activity.", INTERNAL)
     with begin_scope("outer", BASELINE, foo="bar"):
-        logger.debug(None, extra=INIT | INTERNAL)
+        logger.debug(None, INIT | INTERNAL)
         time.sleep(0.25)
         with begin_scope("inner", BASELINE):
-            logger.info("Just a message.")
+            logger.info("Inherited foo is {properties[foo]}.", WIRED)
             time.sleep(0.5)
-            logger.info("Processed %s items.", 42)
-            logger.info("Finished in {activity[duration_ms]} ms!", extra=wire(OKAY | branch("that-is-all")))
+            logger.info("Processed %s items in {properties[batch]}.", 42, extra("batch", "A"))
+            logger.info("Finished in {activity[duration_ms]} ms!", OKAY, branch("that-is-all"))
         time.sleep(0.25)
-    logger.info("That's it.", extra=OKAY)
+    logger.info("That's it.", OKAY)
 
 
 def log_with_fork():

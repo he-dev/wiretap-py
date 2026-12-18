@@ -3,6 +3,10 @@ from wiretap import OKAY, Extra, extra
 
 class TestOrOperator:
 
+    def test_preserves_empty_mappings_as_property_values(self) -> None:
+        fields = extra("options", {}) | extra("properties", {})
+        assert fields["properties"] == {"options": {}, "properties": {}}
+
     def test_merges_nested_dictionaries_without_mutating_either_operand(self) -> None:
         customer = extra("customer.id", 42)
         fields = {"properties": {"customer": {"id": 7, "name": "Alice"}}}

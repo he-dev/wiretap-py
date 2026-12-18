@@ -6,7 +6,7 @@ import pytest
 
 from wiretap import (
     BASELINE, ENDED, FAIL, HALT, INIT, INTERNAL, OKAY, VETO,
-    Extra, begin_scope, branch, event, extra, status, subscribe, wire,
+    WIRED, Extra, begin_scope, branch, event, extra, status, subscribe,
 )
 from wiretap.data.activity_about import about
 from wiretap.data.record_buffer import RecordBuffer
@@ -18,13 +18,14 @@ from wiretap.util.render_message import render_message
 @pytest.fixture
 def logger(caplog: pytest.LogCaptureFixture) -> Iterator[logging.Logger]:
     caplog.set_level(logging.DEBUG, logger=__name__)
-    root = logging.getLogger()
+    logger = logging.getLogger(__name__)
     activity_handler = ActivityHandler()
-    root.addHandler(activity_handler)
+    # pytest's root handlers format the record before a newly appended root handler runs.
+    logger.addHandler(activity_handler)
     try:
-        yield logging.getLogger(__name__)
+        yield logger
     finally:
-        root.removeHandler(activity_handler)
+        logger.removeHandler(activity_handler)
         activity_handler.close()
 
 
@@ -57,7 +58,7 @@ def test_restores_record_defaults_after_leaving_an_activity(logger: logging.Logg
     with subscribe(captured):
         with begin_scope("download", BASELINE, customer_id=42) as scope:
             logger.info('Response: {"status": %s}', 200)
-            logger.info("Finished", extra=wire(OKAY))
+            logger.info("Finished", OKAY)
         logger.info("Outside")
 
     plain, finished, outside = captured
@@ -80,7 +81,7 @@ def test_restores_record_defaults_after_leaving_an_activity(logger: logging.Logg
 def test_marks_ended_events_with_status_and_duration(logger: logging.Logger, ending: Extra, code: str) -> None:
     captured = RecordBuffer(where_extra(ENDED))
     with subscribe(captured), begin_scope("import"):
-        logger.info("Starting", extra=wire(INIT))
+        logger.info("Starting", INIT)
         logger.info("Finished", extra=ending)
 
     [record] = captured
@@ -93,9 +94,9 @@ def test_marks_ended_events_with_status_and_duration(logger: logging.Logger, end
 def test_selects_duration_by_status_independently_of_the_event_code(logger: logging.Logger) -> None:
     captured = RecordBuffer()
     with subscribe(captured), begin_scope("import"):
-        logger.info("Starting", extra=wire(INIT))
-        logger.info("Step succeeded", extra=wire(event("okay"), status("in-progress")))
-        logger.info("Cancelled", extra=wire(event("cancelled"), ENDED))
+        logger.info("Starting", INIT)
+        logger.info("Step succeeded", event("okay"), status("in-progress"))
+        logger.info("Cancelled", event("cancelled"), ENDED)
 
     started, progress, cancelled = captured
     assert started.activity["event"] == "init"
@@ -195,10 +196,10 @@ def test_scope_can_nest(logger: logging.Logger) -> None:
 
     with subscribe(captured):
         with begin_scope("outer", BASELINE, foo="bar"):
-            logger.debug("Outer activity started.", extra=wire(INIT, INTERNAL))
+            logger.debug("Outer activity started.", INIT, INTERNAL)
             with begin_scope("inner"):
-                logger.info("Inner activity started.", extra=wire(INIT))
-                logger.info("Inner activity finished.", extra=wire(OKAY, branch("complete")))
+                logger.info("Inner activity started.", INIT)
+                logger.info("Inner activity finished.", OKAY, branch("complete"))
 
     assert len(captured) == 3
     outer_start = (
@@ -237,12 +238,9 @@ def test_scope_can_override_nested_properties(logger: logging.Logger) -> None:
             with begin_scope("inner", extra("request.method", "POST"), source="inner"):
                 logger.info(
                     "Request completed.",
-                    extra=wire(
-                        extra("request.status", 200),
-                        extra("source", "positional"),
-                        {"channel": "audit"},
-                        source="record",
-                    ),
+                    extra("request.status", 200),
+                    extra("source", "positional"),
+                    extra={"channel": "audit", "properties": {"source": "record"}},
                 )
 
     [record] = captured
@@ -255,14 +253,14 @@ def test_scope_can_override_nested_properties(logger: logging.Logger) -> None:
 
 def test_uses_the_activity_current_at_log_time_for_prepared_extra(logger: logging.Logger) -> None:
     captured = RecordBuffer()
-    prepared = wire(INIT, rows=3)
+    prepared = INIT | extra("rows", 3)
     assert prepared["activity"] == {"event": "init"}
     assert prepared["properties"] == {"rows": 3}
     assert "trace" not in prepared
 
     with subscribe(captured), begin_scope("outer", customer_id=42):
         with begin_scope("inner", customer_id=7) as inner:
-            logger.info("Customer {properties[customer_id]}", extra=prepared)
+            logger.info("Customer {properties[customer_id]}", prepared)
 
     [record] = captured
     assert record.trace == inner.trace.to_dict()
@@ -277,13 +275,13 @@ def test_uses_measured_timing_even_when_extra_overrides_record_metadata(logger: 
     captured = RecordBuffer()
 
     with subscribe(captured), begin_scope("process", trace_id=trace_id) as scope:
-        logger.info("Progress", extra=wire({"activity": {"elapsed_ms": -1}}))
-        prepared = wire(
+        logger.info("Progress", extra={"activity": {"elapsed_ms": -1}})
+        logger.info(
+            "Finished",
             OKAY,
             about("display name"),
-            {"activity": {"duration_ms": -1}, "trace": {"id": record_trace_id}},
+            extra={"activity": {"duration_ms": -1}, "trace": {"id": record_trace_id}},
         )
-        logger.info("Finished", extra=prepared)
         assert scope.about == "process"
         assert scope.trace.id == trace_id
 
@@ -296,7 +294,7 @@ def test_uses_measured_timing_even_when_extra_overrides_record_metadata(logger: 
 def test_preserves_properties_when_empty_mappings_follow_them(logger: logging.Logger) -> None:
     captured = RecordBuffer()
     with subscribe(captured), begin_scope("process", extra("id", 42), {"properties": {}}):
-        logger.info("Progress", extra=wire(extra("rows", 3), {"properties": {}}))
+        logger.info("Progress", extra("rows", 3), Extra(properties={}))
 
     [record] = captured
     assert record.properties == {"id": 42, "rows": 3}
@@ -306,7 +304,7 @@ def test_interpolates_inherited_properties_only_on_wired_records(logger: logging
     captured = RecordBuffer()
     with subscribe(captured), begin_scope("process", BASELINE, customer_id=42):
         logger.info("Customer {properties[customer_id]}")
-        logger.info("Customer {properties[customer_id]}", extra=wire())
+        logger.info("Customer {properties[customer_id]}", WIRED)
 
     plain, wired = captured
     assert plain.activity["story"] == "baseline"
@@ -315,13 +313,40 @@ def test_interpolates_inherited_properties_only_on_wired_records(logger: logging
     assert render_message(wired) == "Customer 42"
 
 
+def test_preserves_percent_arguments_and_merges_positional_extras_in_order(logger: logging.Logger) -> None:
+    captured = RecordBuffer()
+    with subscribe(captured):
+        logger.info("Read %s of %s from {properties[table]}", 3, extra("table", "old"), 5, extra("table", "orders"))
+        logger.info("Read %(rows)s rows", {"rows": 3}, OKAY)
+        logger.info("Read %(rows)s rows", {"rows": 5})
+
+    mixed, named, plain = captured
+    assert mixed.args == (3, 5)
+    assert render_message(mixed) == "Read 3 of 5 from orders"
+    assert named.activity["event"] == "okay"
+    assert render_message(named) == "Read 3 rows"
+    assert render_message(plain) == "Read 5 rows"
+
+
+def test_enables_interpolation_for_keyword_extras_only_with_wired(logger: logging.Logger) -> None:
+    captured = RecordBuffer()
+    fields = extra("rows", 3)
+    with subscribe(captured):
+        logger.info("Read {properties[rows]} rows", extra=fields)
+        logger.info("Read {properties[rows]} rows", extra=WIRED | fields)
+
+    plain, wired = captured
+    assert render_message(plain) == "Read {properties[rows]} rows"
+    assert render_message(wired) == "Read 3 rows"
+
+
 def test_requires_every_event_field_and_additional_filter(logger: logging.Logger) -> None:
     captured = RecordBuffer(where_extra({}))
     with subscribe(captured), begin_scope("process", INTERNAL):
-        logger.info("Missing status", extra=wire(event("okay")))
-        logger.info("Different event", extra=wire(FAIL))
-        logger.info("Different story", extra=wire(OKAY, BASELINE))
-        logger.info("Match", extra=wire(OKAY))
+        logger.info("Missing status", event("okay"))
+        logger.info("Different event", FAIL)
+        logger.info("Different story", OKAY, BASELINE)
+        logger.info("Match", OKAY)
 
     assert len(captured) == 4
     [match] = where_extra(OKAY | INTERNAL).apply(captured)

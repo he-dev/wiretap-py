@@ -46,7 +46,6 @@ config = {
                 "wiretap.util.AddMessage",
                 "wiretap.util.AddActivity",
                 "wiretap.util.AddProperties",
-                "wiretap.util.EnsureContent",
                 "wiretap.util.AddTrace",
                 "wiretap.util.AddSource",
                 "wiretap.util.AddException",

@@ -1,21 +1,11 @@
 from __future__ import annotations
 
 import contextlib
-import logging
-import logging.config
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Any, Iterator
 
 from wiretap.data.activity_scope import ActivityScope
 from wiretap.data.extra import Extra
-from wiretap.util.logging.observable_handler import ObservableHandler
-
-
-def configure(config: dict):
-    """
-    Configures standard Python logging.
-    """
-    logging.config.dictConfig(config)
 
 
 @contextlib.contextmanager
@@ -41,16 +31,3 @@ def begin_scope(
             parent_id=parent_id,
     ) as activity_scope:
         yield activity_scope
-
-
-@contextlib.contextmanager
-def subscribe(callback: Callable[[logging.LogRecord], None]) -> Iterator[None]:
-    """Registers an ``ObservableHandler`` that forwards records to the ``callback`` until the context exits."""
-    root = logging.getLogger()
-    handler = ObservableHandler(callback)
-    root.addHandler(handler)
-    try:
-        yield
-    finally:
-        root.removeHandler(handler)
-        handler.close()

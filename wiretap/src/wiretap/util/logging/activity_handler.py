@@ -6,6 +6,7 @@ from wiretap.data.activity_status import ENDED
 from wiretap.data.extra import Extra
 from wiretap.data.where import Where
 from wiretap.data.where_record import where
+from wiretap.util.format_data import WIRED
 
 
 class ActivityHandler(logging.Handler):
@@ -42,22 +43,24 @@ class ActivityHandler(logging.Handler):
         })
 
         fields = vars(record)
+        positional = self._pop_extras(record)
+        overrides = positional | fields if positional else fields
 
         # note: Null defaults means no overrides. Null values are valid.
         for key in defaults:
-            if key in fields and fields[key] is None:
-                del fields[key]
+            if key in overrides and overrides[key] is None:
+                del overrides[key]
 
         scope = ActivityScope.get_current()
 
         if scope is None:
-            fields.update(defaults | self.defaults | fields)
+            fields.update(defaults | self.defaults | overrides)
         else:
             current = {
                 "activity": {"about": scope.about, "depth": scope.depth},
                 "trace": scope.trace.to_dict(),
             }
-            fields.update(defaults | self.defaults | current | scope.state | fields)
+            fields.update(defaults | self.defaults | current | scope.state | overrides)
 
             activity = fields["activity"]
             if isinstance(activity, Mapping):
@@ -72,3 +75,38 @@ class ActivityHandler(logging.Handler):
             }
         else:
             fields.setdefault("source", {})
+
+    @staticmethod
+    def _pop_extras(record: logging.LogRecord) -> Extra:
+        """Removes positional extras from ``record.args`` and returns their combined fields."""
+        # Python accepts either a tuple of arguments or a single mapping for % formatting.
+        # https://docs.python.org/3/library/logging.html#logging.Logger.debug
+        args = record.args
+
+        # core: There's just one Extra.
+        if isinstance(args, Extra):
+            record.args = ()
+            return WIRED | args
+
+        if not isinstance(args, tuple):
+            return Extra()
+
+        positional = Extra()
+        remaining = []
+        for arg in args:
+            match arg:
+                case Extra():
+                    positional |= arg
+                case _:
+                    remaining.append(arg)
+
+        if len(remaining) == len(args):
+            return positional
+
+        match remaining:
+            case [Mapping() as mapping] if mapping:
+                record.args = mapping
+            case _:
+                record.args = tuple(remaining)
+
+        return WIRED | positional
