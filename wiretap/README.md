@@ -127,6 +127,27 @@ The activity handler must run before any handler formats or queues the record.
 When using positional extras, check handlers attached directly to child loggers
 as well. To print an `Extra` as a regular `%s` value, pass `dict(fields)`.
 
+### Wired loggers
+
+`wire_logger(__name__)` wraps the named Python logger in a `WiredLogger`.
+Omitting the name wraps the root logger. The adapter enables brace interpolation
+for every call through it, including calls with no extra fields.
+
+```python
+from wiretap import OKAY, begin_scope, wire_logger
+
+logger = wire_logger(__name__)
+with begin_scope("load", workflow_id=42):
+    logger.info("Workflow {properties[workflow_id]}")
+    logger.info("Loaded %s rows from {properties[table]}", 3, extra={"properties": {"table": "orders"}})
+    logger.info("Finished in {activity[duration_ms]} ms", OKAY)
+```
+
+Keep `ActivityHandler` registered first. Wiretap's text and JSON formatters
+expand braces after Python applies `%` formatting. Use `{{` and `}}` for literal
+braces in templates. Calls through the underlying Python logger keep their
+usual behaviour.
+
 ## Subscriptions
 
 `subscribe(callback)` attaches a temporary root handler until the block exits.

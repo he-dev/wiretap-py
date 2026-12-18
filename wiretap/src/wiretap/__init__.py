@@ -9,9 +9,11 @@ from .data.activity_branch import branch, UNSET
 from .data.benchmark import Benchmark
 from .data.extra import Extra, extra
 from .util.format_data import WIRED
+from .util.wired_logger import WiredLogger, wire_logger
 
 __all__ = [
     "configure", "begin_scope", "subscribe", "WIRED",
+    "WiredLogger", "wire_logger",
     "story", "BASELINE", "INTERNAL", "METADATA",
     "event", "INIT", "VETO", "HALT", "FAIL", "OKAY",
     "status", "ENDED",

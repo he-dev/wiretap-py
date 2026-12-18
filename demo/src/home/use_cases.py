@@ -1,12 +1,10 @@
 import asyncio
-import logging
-
 import time
 from logging import LogRecord
 
-from wiretap import begin_scope, subscribe, branch, extra, INIT, OKAY, BASELINE, INTERNAL, WIRED
+from wiretap import begin_scope, subscribe, branch, extra, wire_logger, INIT, OKAY, BASELINE, INTERNAL
 
-logger = logging.getLogger(__name__)
+logger = wire_logger(__name__)
 
 
 def log_demo():
@@ -15,7 +13,7 @@ def log_demo():
         logger.debug(None, INIT | INTERNAL)
         time.sleep(0.25)
         with begin_scope("inner", BASELINE):
-            logger.info("Inherited foo is {properties[foo]}.", WIRED)
+            logger.info("Inherited foo is {properties[foo]}.")
             time.sleep(0.5)
             logger.info("Processed %s items in {properties[batch]}.", 42, extra("batch", "A"))
             logger.info("Finished in {activity[duration_ms]} ms!", OKAY, branch("that-is-all"))

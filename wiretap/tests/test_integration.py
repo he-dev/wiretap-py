@@ -6,7 +6,7 @@ import pytest
 
 from wiretap import (
     BASELINE, ENDED, FAIL, HALT, INIT, INTERNAL, OKAY, VETO,
-    WIRED, Extra, begin_scope, branch, event, extra, status, subscribe,
+    WIRED, Extra, begin_scope, branch, event, extra, wire_logger, status, subscribe,
 )
 from wiretap.data.activity_about import about
 from wiretap.data.record_buffer import RecordBuffer
@@ -311,6 +311,20 @@ def test_interpolates_inherited_properties_only_on_wired_records(logger: logging
     assert plain.properties == {"customer_id": 42}
     assert render_message(plain) == "Customer {properties[customer_id]}"
     assert render_message(wired) == "Customer 42"
+
+
+def test_enables_interpolation_only_for_calls_through_the_wired_adapter(logger: logging.Logger) -> None:
+    wired = wire_logger(logger.name)
+    captured = RecordBuffer()
+    with subscribe(captured), begin_scope("load", customer_id=42):
+        wired.info("Customer {properties[customer_id]}")
+        wired.info("Read %s rows from {properties[table]}", 3, extra={"properties": {"table": "orders"}})
+        logger.info("Customer {properties[customer_id]}")
+
+    inherited, explicit, plain = captured
+    assert render_message(inherited) == "Customer 42"
+    assert render_message(explicit) == "Read 3 rows from orders"
+    assert render_message(plain) == "Customer {properties[customer_id]}"
 
 
 def test_preserves_percent_arguments_and_merges_positional_extras_in_order(logger: logging.Logger) -> None:
