@@ -1,0 +1,12 @@
+[project]
+name = "wiretap-demo"
+version = "14.2.0"
+requires-python = ">=3.10"
+
+dependencies = [
+    "wiretap",
+    "PyYAML"
+]
+
+[tool.uv.sources]
+wiretap = { path = "../wiretap", editable = true }

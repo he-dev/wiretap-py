@@ -15,14 +15,14 @@ check_untyped_defs = true
 
 [project]
 name = "wiretap"
-version = "14.0.4"
+version = "14.2.0"
 requires-python = ">=3.10"
 authors = [{ name = "he-dev" }]
 description = "Logging extensions making logs useful."
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
-    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.10",
     "Topic :: Utilities"
 ]
 readme = { file = "README.md", content-type = "text/markdown" }
@@ -30,7 +30,8 @@ license = "MIT"
 license-files = ["LICENSE"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "mypy", "build", "twine", "pyyaml"]
+dev = ["pytest>=8", "mypy", "pyyaml"]
+publish = ["build", "twine"]
 
 [project.urls]
 "GitHub" = "https://github.com/he-dev/wiretap-py"
