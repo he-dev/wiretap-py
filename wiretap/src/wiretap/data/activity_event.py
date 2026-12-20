@@ -10,6 +10,7 @@ def event(value: str) -> Extra:
 
 
 INIT: Final = event("init")
+TICK: Final = event("tick")
 VETO: Final = event("veto") | ENDED
 HALT: Final = event("halt") | ENDED
 FAIL: Final = event("fail") | ENDED

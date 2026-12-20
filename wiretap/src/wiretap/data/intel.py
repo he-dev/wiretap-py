@@ -5,50 +5,10 @@ from contextlib import contextmanager
 from time import perf_counter_ns
 from typing import Iterator
 
-
-class Welford:
-    """
-    Uses the Welford's algorithm because it is an efficient method for computing the mean and standard deviation
-    of a dataset in a single pass. It is particularly useful for large datasets or streaming data
-    because it avoids the need to store all data points in memory.
-    """
-
-    def __init__(self) -> None:
-        self.duration_ms: float = 0.0
-        self.count: int = 0
-        self.mean_ms: float = 0.0
-        self.M2: float = 0.0  # Sum of squares of differences from the mean.
-
-    def count_item(self, duration_ms: float) -> None:
-        """Counts a single item's duration."""
-
-        self.duration_ms += duration_ms
-        self.count += 1
-        delta: float = duration_ms - self.mean_ms
-        self.mean_ms += delta / self.count
-        delta2: float = duration_ms - self.mean_ms
-        self.M2 += delta * delta2
-
-    @property
-    def variance(self) -> float | None:
-        """Calculates the variance of the dataset."""
-        if self.count < 2:
-            return None  # Not enough data to calculate sample variance.
-        return self.M2 / (self.count - 1)  # Sample variance.
-
-    @property
-    def std_dev(self) -> float | None:
-        """Calculates the standard deviation of the dataset."""
-        variance = self.variance
-        return variance ** 0.5 if variance is not None else None
-
-    @property
-    def throughput_ms(self) -> float:
-        """Items per millisecond of measured item time, excluding gaps between items."""
-        return self.count / self.duration_ms if self.duration_ms > 0 else 0.0
+from wiretap.data.welford import Welford
 
 
-class Benchmark:
+class Intel:
     """Measures items with one overall accumulator and one per classification."""
 
     def __init__(self) -> None:
@@ -67,6 +27,12 @@ class Benchmark:
             return None
         return self[label].count / denominator_count
 
+    def count_item(self, label: str | None, duration_ms: float) -> None:
+        """Records a duration that can optionally be labeled."""
+        self.total.count_item(duration_ms)
+        if label is not None:
+            self[label].count_item(duration_ms)
+
     @contextmanager
     def measure(self) -> Iterator[Sample]:
         sample = Sample()
@@ -76,9 +42,7 @@ class Benchmark:
         finally:
             # core: Measure the whole block once, including samples that raise an exception.
             duration_ms = (perf_counter_ns() - started_ns) / 1_000_000
-            self.total.count_item(duration_ms)
-            if sample.label is not None:
-                self[sample.label].count_item(duration_ms)
+            self.count_item(sample.label, duration_ms)
 
 
 class Sample:

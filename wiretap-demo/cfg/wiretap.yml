@@ -2,14 +2,14 @@ version: 1
 disable_existing_loggers: false
 formatters:
   console_full:
-    (): wiretap.util.logging.formatting.TextFormatter
+    (): wiretap.util.logging.formatters.TextFormatter
     style: "{"
     datefmt: "%Y-%m-%d %H:%M:%S"
     fmt: >-
       {asctime}.{msecs:03.0f} [{levelname:7s}]
       {indent}{activity[about]}: "{message}", properties: {properties}, trc={trace}, src={source}
   console_lite:
-    (): wiretap.util.logging.formatting.TextFormatter
+    (): wiretap.util.logging.formatters.TextFormatter
     style: "{"
     datefmt: "%Y-%m-%d %H:%M:%S"
     fmt: >-
@@ -17,7 +17,7 @@ formatters:
       {indent}"{message}" // {activity} -- {properties}; trace={trace}; src={source}
     indent: ":"
   elastic_json:
-    (): wiretap.util.logging.formatting.JsonFormatter
+    (): wiretap.util.logging.formatters.JsonFormatter
     encoders:
       - wiretap.util.EncodeDateTime
       - wiretap.util.EncodeUUID
@@ -35,7 +35,7 @@ formatters:
       - wiretap.util.RemoveNoneOrEmpty
 handlers:
   wired:
-    class: wiretap.util.logging.ActivityHandler
+    class: wiretap.util.logging.wired.WiredHandler
     with_source:
       on_event: [fail, halt]
     defaults:
@@ -43,10 +43,12 @@ handlers:
         story: "stranger"
   console_full:
     class: logging.StreamHandler
+    stream: ext://sys.stdout
     formatter: console_full
     #level: INFO
   console_lite:
     class: logging.StreamHandler
+    stream: ext://sys.stdout
     formatter: console_lite
     #level: INFO
   console_file:

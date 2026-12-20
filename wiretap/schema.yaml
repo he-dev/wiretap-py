@@ -1,4 +1,4 @@
-# JSON log entry produced by elastic_json in ../demo/cfg/wiretap.yml.
+# JSON log entry produced by elastic_json in ../wiretap-demo/cfg/wiretap.yml.
 # Custom JsonFormatter pipelines can emit a different shape.
 # The demo pipeline omits nulls and empty strings, objects, and arrays at the root.
 # A json-value can be a string, number, boolean, null, array, or object.

@@ -11,7 +11,7 @@ from wiretap import (
 from wiretap.data.activity_about import about
 from wiretap.data.record_buffer import RecordBuffer
 from wiretap.data.where_record import where_equals, where_exc, where_extra, where_in
-from wiretap.util.logging import ActivityHandler
+from wiretap.util.logging.wired import WiredHandler
 from wiretap.util.render_message import render_message
 
 
@@ -19,21 +19,21 @@ from wiretap.util.render_message import render_message
 def logger(caplog: pytest.LogCaptureFixture) -> Iterator[logging.Logger]:
     caplog.set_level(logging.DEBUG, logger=__name__)
     logger = logging.getLogger(__name__)
-    activity_handler = ActivityHandler()
+    wired_handler = WiredHandler()
     # pytest's root handlers format the record before a newly appended root handler runs.
-    logger.addHandler(activity_handler)
+    logger.addHandler(wired_handler)
     try:
         yield logger
     finally:
-        logger.removeHandler(activity_handler)
-        activity_handler.close()
+        logger.removeHandler(wired_handler)
+        wired_handler.close()
 
 
 def test_attaches_source_only_to_selected_events_without_filtering_records(caplog: pytest.LogCaptureFixture) -> None:
     logger = logging.getLogger(__name__)
     caplog.set_level(logging.INFO, logger=logger.name)
     root = logging.getLogger()
-    handler = ActivityHandler(with_source={"on_event": ["fail", "halt"]})
+    handler = WiredHandler(with_source={"on_event": ["fail", "halt"]})
     root.addHandler(handler)
     captured = RecordBuffer()
     try:
@@ -124,7 +124,7 @@ def test_supplies_defaults_for_null_containers_without_replacing_null_properties
 def test_applies_configured_defaults_before_scope_and_record_overrides(caplog: pytest.LogCaptureFixture) -> None:
     logger = logging.getLogger(__name__)
     caplog.set_level(logging.INFO, logger=logger.name)
-    handler = ActivityHandler(defaults={
+    handler = WiredHandler(defaults={
         "activity": {"story": "stranger"},
         "properties": {"app": "demo", "source": "default"},
     })
@@ -260,7 +260,7 @@ def test_uses_the_activity_current_at_log_time_for_prepared_extra(logger: loggin
 
     with subscribe(captured), begin_scope("outer", customer_id=42):
         with begin_scope("inner", customer_id=7) as inner:
-            logger.info("Customer {properties[customer_id]}", prepared)
+            logger.info("Customer {properties[customer_id]}", prepared, WIRED)
 
     [record] = captured
     assert record.trace == inner.trace.to_dict()
@@ -303,10 +303,11 @@ def test_preserves_properties_when_empty_mappings_follow_them(logger: logging.Lo
 def test_interpolates_inherited_properties_only_on_wired_records(logger: logging.Logger) -> None:
     captured = RecordBuffer()
     with subscribe(captured), begin_scope("process", BASELINE, customer_id=42):
-        logger.info("Customer {properties[customer_id]}")
+        logger.info("Customer {properties[customer_id]}", INIT)
         logger.info("Customer {properties[customer_id]}", WIRED)
 
     plain, wired = captured
+    assert plain.activity["event"] == "init"
     assert plain.activity["story"] == "baseline"
     assert plain.properties == {"customer_id": 42}
     assert render_message(plain) == "Customer {properties[customer_id]}"
@@ -336,7 +337,8 @@ def test_preserves_percent_arguments_and_merges_positional_extras_in_order(logge
 
     mixed, named, plain = captured
     assert mixed.args == (3, 5)
-    assert render_message(mixed) == "Read 3 of 5 from orders"
+    assert mixed.properties["table"] == "orders"
+    assert render_message(mixed) == "Read 3 of 5 from {properties[table]}"
     assert named.activity["event"] == "okay"
     assert render_message(named) == "Read 3 rows"
     assert render_message(plain) == "Read 5 rows"

@@ -11,10 +11,11 @@ class TextFormatter(logging.Formatter):
         self.indent = indent
 
     def format(self, record: logging.LogRecord):
-        # core: Keeping text rendering local so later handlers still receive the original message and arguments.
+        # meta: Keeping text rendering local so later handlers still receive the original message and arguments.
         record = copy(record)
         fields = vars(record)
 
+        # note: Indent is used only by this text-formatter so the WiredHandler does not populate it.
         fields["indent"] = self.indent * fields["activity"]["depth"]
 
         record.msg = render_message(record)

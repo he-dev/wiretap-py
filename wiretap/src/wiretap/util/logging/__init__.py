@@ -1,5 +1,5 @@
 # meta: These imports are required for the dynamic type resolution.
 
-from .formatting import JsonFormatter, TextFormatter
-from .observable_handler import ObservableHandler
-from .activity_handler import ActivityHandler
+from .formatters import JsonFormatter, TextFormatter
+from .handlers import ObservableHandler
+from .wired import WiredHandler, WiredLogger, wire_logger

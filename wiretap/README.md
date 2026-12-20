@@ -19,7 +19,7 @@ configure({
     "disable_existing_loggers": False,
     "handlers": {
         "wired": {
-            "class": "wiretap.util.logging.ActivityHandler",
+            "class": "wiretap.util.logging.wired.WiredHandler",
             "defaults": {"activity": {"story": "stranger"}},
         },
         "console": {"class": "logging.StreamHandler"},
@@ -39,7 +39,7 @@ with subscribe(records.append):
 assert records[1].properties["workflow_id"] == 42
 ```
 
-`ActivityHandler` supplies `activity`, `properties` and `trace` to downstream formatters
+`WiredHandler` supplies `activity`, `properties` and `trace` to downstream formatters
 and subscribers, including for records logged outside a scope. The built-in defaults
 are a depth of zero, null activity name and event, empty properties and null trace IDs.
 Configure shared defaults on `wired`. Wiretap's text and JSON formatters expect this
@@ -47,13 +47,13 @@ handler to run first.
 
 ### Source information
 
-Set `with_source` on the activity handler to include the logging function,
+Set `with_source` on `WiredHandler` to include the logging function,
 filename and line number for selected event codes.
 
 ```yaml
 handlers:
   wired:
-    class: wiretap.util.logging.ActivityHandler
+    class: wiretap.util.logging.wired.WiredHandler
     with_source:
       on_event: [fail, halt]
 ```
@@ -71,7 +71,8 @@ Text templates can use `{source}`. In JSON pipelines, replace the previous
 Configured values override built-in defaults. Nested scopes inherit parent properties.
 Inner scopes override outer scopes, and explicit record fields take precedence.
 
-`INIT` sets `activity.event` to `init` and leaves the status unset.
+`INIT` marks the start of an activity. `TICK` reports progress and can occur repeatedly.
+They set `activity.event` to `init` and `tick` respectively and leave the status unset.
 `VETO`, `HALT`, `FAIL` and `OKAY` set the corresponding lowercase event code
 and `activity.status` to `ended`. Within a scope, the handler measures
 `duration_ms` when the status is `ended` and `elapsed_ms` otherwise.
@@ -100,19 +101,19 @@ Use `toast("veto")`, `toast("fail")` or `toast("okay")` for the previous toast v
 
 ### Positional extras and interpolation
 
-Pass `Extra` instances directly to a logging call. `ActivityHandler` merges them
+Pass `Extra` instances directly to a logging call. `WiredHandler` merges them
 from left to right and leaves ordinary arguments for Python's `%` formatting.
-Explicit `extra=` fields take precedence over positional fields. A positional
-`Extra` enables brace interpolation in Wiretap's text and JSON formatters.
-Use `WIRED` to interpolate fields already present on the record.
+Explicit `extra=` fields take precedence over positional fields. On a standard
+logger, positional extras alone leave braces untouched. Include `WIRED` to enable
+brace interpolation for that call in Wiretap's text and JSON formatters.
 
 ```python
 from wiretap import OKAY, WIRED, begin_scope, branch, extra
 
 with begin_scope("load", workflow_id=42):
     logger.info("Workflow {properties[workflow_id]}", WIRED)
-    logger.info("Loaded %s rows from {properties[table]}", 3, extra("table", "orders"))
-    logger.info("Finished in {activity[duration_ms]} ms", OKAY, branch("complete"))
+    logger.info("Loaded %s rows from {properties[table]}", 3, extra("table", "orders"), WIRED)
+    logger.info("Finished in {activity[duration_ms]} ms", OKAY, branch("complete"), WIRED)
 ```
 
 A plain dictionary passed positionally remains a formatting argument. Native
@@ -123,7 +124,7 @@ logger.info("Loaded rows", extra={"properties": {"rows": 3}})
 logger.info("Loaded {properties[rows]} rows", extra=WIRED | {"properties": {"rows": 3}})
 ```
 
-The activity handler must run before any handler formats or queues the record.
+`WiredHandler` must run before any handler formats or queues the record.
 When using positional extras, check handlers attached directly to child loggers
 as well. To print an `Extra` as a regular `%s` value, pass `dict(fields)`.
 
@@ -143,7 +144,7 @@ with begin_scope("load", workflow_id=42):
     logger.info("Finished in {activity[duration_ms]} ms", OKAY)
 ```
 
-Keep `ActivityHandler` registered first. Wiretap's text and JSON formatters
+Keep `WiredHandler` registered first. Wiretap's text and JSON formatters
 expand braces after Python applies `%` formatting. Use `{{` and `}}` for literal
 braces in templates. Calls through the underlying Python logger keep their
 usual behaviour.

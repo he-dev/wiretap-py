@@ -13,10 +13,11 @@ WIRED: Final = Extra({USE_FORMAT_MAP: True})
 """
 Enables brace-style interpolation of log record fields in message templates.
 
-Positional Extra arguments implicitly enable interpolation. WIRED allows
-interpolation without supplying additional fields.
+Enables interpolation for a single call on a standard logger. Other positional
+``Extra`` arguments supply fields without enabling interpolation.
+``WiredLogger`` enables interpolation automatically.
 
-Requires ``ActivityHandler`` to be registered before any handler that formats
+Requires ``WiredHandler`` to be registered before any handler that formats
 or queues the record.
 
 Example:

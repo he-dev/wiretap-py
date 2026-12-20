@@ -1,10 +1,10 @@
-"""Demo logging configuration, matching demo/cfg/wiretap.yml."""
+"""Demo logging configuration, matching wiretap-demo/cfg/wiretap.yml."""
 
 import logging
 from logging.handlers import TimedRotatingFileHandler
 
-from wiretap.util.logging import ActivityHandler
-from wiretap.util.logging.formatting import JsonFormatter, TextFormatter
+from wiretap.util.logging.wired import WiredHandler
+from wiretap.util.logging.formatters import JsonFormatter, TextFormatter
 
 
 config = {
@@ -55,16 +55,18 @@ config = {
     },
     "handlers": {
         "wired": {
-            "()": ActivityHandler,
+            "()": WiredHandler,
             "with_source": {"on_event": ["fail", "halt"]},
             "defaults": {"activity": {"story": "stranger"}},
         },
         "console_full": {
             "()": logging.StreamHandler,
+            "stream": "ext://sys.stdout",
             "formatter": "console_full",
         },
         "console_lite": {
             "()": logging.StreamHandler,
+            "stream": "ext://sys.stdout",
             "formatter": "console_lite",
         },
         "console_file": {

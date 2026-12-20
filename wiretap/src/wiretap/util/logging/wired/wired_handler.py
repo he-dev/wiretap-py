@@ -6,10 +6,9 @@ from wiretap.data.activity_status import ENDED
 from wiretap.data.extra import Extra
 from wiretap.data.where import Where
 from wiretap.data.where_record import where
-from wiretap.util.format_data import WIRED
 
 
-class ActivityHandler(logging.Handler):
+class WiredHandler(logging.Handler):
     """Adds defaults and the current activity to the record shared by subsequent handlers.
 
     Register this handler first on the root logger, before any output or queue handler.
@@ -86,27 +85,31 @@ class ActivityHandler(logging.Handler):
         # core: There's just one Extra.
         if isinstance(args, Extra):
             record.args = ()
-            return WIRED | args
+            return args
 
+        # core: There's nothing to pop from.
         if not isinstance(args, tuple):
             return Extra()
 
-        positional = Extra()
-        remaining = []
+        # core: Scan the args and distill extras from them.
+        extras = Extra()
+        regular = []
         for arg in args:
             match arg:
                 case Extra():
-                    positional |= arg
+                    extras |= arg
                 case _:
-                    remaining.append(arg)
+                    regular.append(arg)
 
-        if len(remaining) == len(args):
-            return positional
+        # core: There were no extras.
+        if len(regular) == len(args):
+            return extras
 
-        match remaining:
+        # core: Put non-extras args back to the record.
+        match regular:
             case [Mapping() as mapping] if mapping:
                 record.args = mapping
             case _:
-                record.args = tuple(remaining)
+                record.args = tuple(regular)
 
-        return WIRED | positional
+        return extras
